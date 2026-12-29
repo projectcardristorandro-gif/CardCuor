@@ -46,12 +46,12 @@ var Statistiche = (function () {
     $('#sta').innerHTML = '<div class="testata"><h1>Chiusure fatte</h1></div>' + tabella(['N.', 'Data', 'Operatore', '>Conti', '>Venduto', ''], l.map(function (z, i) { return '<tr><td><b>' + z.numero + '</b></td><td>' + dataOra(z.creata_il) + '</td><td>' + esc(z.operatore_nome) + '</td><td class="num">' + z.dati.conti + '</td><td class="num">' + eur(z.totale) + '</td><td class="num"><button class="btn piccolo chiaro" data-i="' + i + '">Apri</button></td></tr>'; }), 'Ancora nessuna chiusura.');
     $('#sta .tab').onclick = function (e) { var b = e.target.closest('[data-i]'); if (!b) return; var z = l[b.dataset.i]; finestra('Chiusura n. ' + z.numero, '<p class="nota">' + esc(testa(z).periodo) + ' · ' + esc(z.operatore_nome) + '</p>' + dettaglio(z.dati), [{ t: 'Chiudi finestra' }, { t: 'Ristampa', c: '', f: function () { stampaChiusura(z, true, true); return false; } }], 'enorme'); };
   }
-  /* Mostra l'anteprima e, dall'app Android, stampa subito */
+  /* Mostra l'anteprima e, dall'app o dal programma Windows, stampa subito */
   function stampa(d, t, fissi) {
     var s, v = finestra(t.titolo.charAt(0) + t.titolo.slice(1).toLowerCase(), (fissi ? '' : spunta('Stampa anche i prodotti', 'pr', false)) + '<p id="stS" class="prova" hidden></p><pre class="ricevuta"></pre>', [{ t: 'Chiudi finestra' }, { t: fissi ? 'Stampa di nuovo' : 'Stampa', c: '', f: async function () { await invia(); return false; } }]);
     function prepara() { if (!fissi) t.prodotti = flag(v, 'pr'); s = EscPos.statistiche(d, imp, t); $('pre', v).textContent = s.testo; }
-    async function invia() { var st = $('#stS', v); if (!window.CassaBridge) { window.print(); return; } st.hidden = false; st.textContent = 'Stampa in corso…'; try { await EscPos.stampa(s.byte, imp); st.textContent = 'Stampato.'; } catch (e) { st.textContent = 'Stampa non riuscita: ' + e.message + '. Controlla la stampante e riprova.'; } }
-    if (!fissi) $('[name=pr]', v).onchange = prepara; prepara(); if (fissi && window.CassaBridge) invia();
+    async function invia() { var st = $('#stS', v); st.hidden = false; st.textContent = 'Stampa in corso…'; if (!await EscPos.pronto()) { st.textContent = EscPos.manca() + '. Intanto puoi stampare dal browser.'; window.print(); return; } try { await EscPos.stampa(s.byte, imp); st.textContent = 'Stampato.'; } catch (e) { st.textContent = 'Stampa non riuscita: ' + e.message + '. Controlla la stampante e riprova.'; } }
+    if (!fissi) $('[name=pr]', v).onchange = prepara; prepara(); if (fissi) EscPos.pronto().then(function (si) { if (si) invia(); });
   }
   return { apri: apri };
 })();

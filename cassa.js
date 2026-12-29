@@ -9,7 +9,7 @@
       if (!s) { $('#app').hidden = true; return moduloAccesso($('#accesso'), 'Cassa', false, entra); }
       var r = await rpc('mio_profilo');
       if (!r) { await sb.auth.signOut(); entra(); return avviso('Account non abilitato alla cassa.', 'errore'); }
-      io = r; await catalogo(); $('#accesso').innerHTML = ''; $('#app').hidden = false; ripristina(); disegna();
+      io = r; await catalogo(); $('#accesso').innerHTML = ''; $('#app').hidden = false; ripristina(); disegna(); EscPos.pronto();
     } catch (e) { $('#accesso').innerHTML = '<div class="scheda accesso"><h1>Cassa</h1><p>' + esc(traduci(e)) + '</p><button class="btn largo">Riprova</button></div>'; $('#accesso .btn').onclick = entra; }
   }
   async function catalogo() {
@@ -180,16 +180,16 @@
   }
   function esito(c) {
     var s = EscPos.conto(c, imp, false), co = c.gia_registrato ? [] : comande(c), v = finestra('Pagato: ' + eur(c.totale), '<p>' + esc(c.cliente) + ' · restano <b>' + eur(c.saldo_dopo) + '</b></p>' + (c.gia_registrato && comande(c).length ? '<p class="prova">Pagamento già registrato prima: controlla se le comande sono uscite.</p>' : '') + '<p id="st" class="prova">Stampa in corso…</p><div id="stc"></div><pre class="ricevuta">' + esc(s.testo) + '</pre>', [{ t: 'Ristampa comande', f: async function () { await stampaComande(v, c, comande(c), true); return false; } }, { t: 'Ristampa', f: async function () { await stampa(v, EscPos.conto(c, imp, true), 1); return false; } }, { t: 'Nuovo conto', c: 'verde' }]);
-    if (!comande(c).length || !window.CassaBridge) $('.azioni .btn', v).hidden = true;
+    if (!comande(c).length) $('.azioni .btn', v).hidden = true;
     stampaComande(v, c, co, false); stampa(v, s, Number(imp.stampante_copie) || 1);
   }
   async function stampaComande(v, c, l, copia) {
-    if (!window.CassaBridge) return; var d = $('#stc', v); d.innerHTML = '';
+    var d = $('#stc', v); d.innerHTML = '';
     for (var i = 0; i < l.length; i++) { var p = document.createElement('p'); p.className = 'prova'; d.appendChild(p); try { await EscPos.stampa(EscPos.comanda(c, l[i].righe, l[i].st, copia).byte, EscPos.conStampante(l[i].st)); p.textContent = 'Comanda ' + l[i].st.nome + ' stampata.'; } catch (e) { p.classList.add('ko'); p.textContent = 'Comanda ' + l[i].st.nome + ' NON stampata: ' + e.message + '. Avvisa a voce o premi Ristampa comande.'; } }
   }
   async function stampa(v, s, copie) {
     var st = $('#st', v); st.hidden = false; st.textContent = 'Stampa in corso…';
-    if (!window.CassaBridge) { st.innerHTML = 'Stampa ESC/POS disponibile solo dall’app Android. <button class="testo">Stampa dal browser</button>'; $('button', st).onclick = function () { window.print(); }; return; }
+    if (!await EscPos.pronto()) { st.innerHTML = 'Scontrino non stampato. ' + esc(EscPos.manca()) + '. <button class="testo">Stampa dal browser</button>'; $('button', st).onclick = function () { window.print(); }; return; }
     try { for (var i = 0; i < copie; i++) await EscPos.stampa(s.byte, imp); st.textContent = 'Scontrino stampato.'; } catch (e) { st.textContent = 'Il pagamento è registrato, ma la stampa non è riuscita: ' + e.message + '. Controlla la stampante e premi Ristampa.'; }
   }
   $('#bConti').onclick = function () {
@@ -210,12 +210,12 @@
     ['Aggiorna prodotti', '', async function () { try { await catalogo(); disegna(); avviso('Prodotti aggiornati'); } catch (e) { avviso(traduci(e), 'errore'); } }],
     ['Prova stampante', '', async function () { try { await EscPos.stampa(EscPos.prova(imp).byte, imp); avviso('Stampa inviata'); } catch (e) { avviso(e.message, 'errore'); } }],
     ['Cambia fotocamera', '', function () { var u = leggiLocale('renko_cam') === 'user'; salvaLocale('renko_cam', u ? 'environment' : 'user'); avviso('Ora uso la fotocamera ' + (u ? 'posteriore' : 'frontale')); }],
-    ['Indirizzo del sito', '', function () { window.CassaBridge.impostazioni(); }, 'app'], null,
+    [/Windows NT/.test(navigator.userAgent) ? 'Programma di stampa' : 'Indirizzo del sito', '', function () { window.CassaBridge.impostazioni(); }, 'app'], null,
     ['Esci', '', async function () { if (bloccato()) return; if (righe.length && !await chiedi('Uscire dalla cassa?', 'Il conto aperto verrà perso. Per conservarlo, sospendilo.', 'Esci', true)) return; await sb.auth.signOut({ scope: 'local' }); togliLocale('renko_cassa_conto'); location.reload(); }]
   ];
   function menu(apri) {
     var m = $('#menu'); m.hidden = !apri; $('#bMenu').setAttribute('aria-expanded', String(apri)); if (!apri) return;
-    m.innerHTML = '<p>' + esc(io.nome) + '<small>' + (io.ruolo === 'admin' ? 'Amministratore' : 'Operatore') + '</small></p>' + VOCI.map(function (x, i) { if (!x) return '<hr>'; if (x[3] === 'app') { if (!window.CassaBridge) return ''; } var no = x[3] && x[3] !== 'app' && !puo(x[3], false); return '<button role="menuitem" data-n="' + i + '"' + (no ? ' class="spento"' : '') + '>' + x[0] + (no ? '<small>Account non abilitato</small>' : x[1] ? '<small>' + x[1] + '</small>' : '') + '</button>'; }).join('') + '<p><small>Sito v' + VERSIONE + (window.CassaBridge ? ' · App v' + esc(window.CassaBridge.versione()) : '') + '</small></p>';
+    m.innerHTML = '<p>' + esc(io.nome) + '<small>' + (io.ruolo === 'admin' ? 'Amministratore' : 'Operatore') + '</small></p>' + VOCI.map(function (x, i) { if (!x) return '<hr>'; if (x[3] === 'app') { if (!window.CassaBridge) return ''; } var no = x[3] && x[3] !== 'app' && !puo(x[3], false); return '<button role="menuitem" data-n="' + i + '"' + (no ? ' class="spento"' : '') + '>' + x[0] + (no ? '<small>Account non abilitato</small>' : x[1] ? '<small>' + x[1] + '</small>' : '') + '</button>'; }).join('') + '<p><small>Sito v' + VERSIONE + (window.CassaBridge ? ' · ' + (window.CassaBridge.windows ? 'Stampa Windows' : 'App') + ' v' + esc(window.CassaBridge.versione()) : '') + '</small></p>';
     $('button', m).focus();
   }
   $('#bMenu').onclick = function (e) { e.stopPropagation(); menu($('#menu').hidden); };
