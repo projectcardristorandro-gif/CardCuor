@@ -59,7 +59,7 @@ var Sala = (function () {
     if (scelta) { if (t.id === scelta.escluso) return; var s = scelta; return conBlocco(b, async function () { if (await s.poi(t, c) !== false) chiudi(); }); }
     conBlocco(b, async function () {
       var n = null; if (!c) { n = await Cassa.chiediCoperti('Quanti sono al tavolo ' + t.nome + '?', 0); if (!n) return; }
-      if (await Cassa.apriTavolo(t, n)) chiudi();
+      if (await Cassa.apriTavolo(t, n, c)) chiudi();
     });
   }
 

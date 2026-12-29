@@ -1,21 +1,17 @@
 /* Cassa senza rete: conserva sul dispositivo listino, sala e vendite, e al ritorno della rete riporta tutto nel cloud.
    Le vendite hanno un codice scelto qui: anche se un invio si ripete, nel cloud ne resta una sola. */
 var Rete = (function () {
-  var giu = false, viva = 0, D = { coda: [], tavoli: {}, sospesi: [], cat: null, sala: null, pin: {}, gett: {}, prog: 0, capo: null, num: null }, db = null, guasto = false, inCorso = null, sonda = null, app = {};
+  var giu = false, viva = 0, D = { coda: [], tavoli: {}, sospesi: [], cat: null, sala: null, pin: {}, gett: {}, prog: 0, capo: null, num: null, copia: null, stat: null }, db = null, guasto = false, inCorso = null, sonda = null, app = {};
   var CHIAVI = Object.keys(D);
-  /* ---- memoria: IndexedDB, che scrive davvero su disco prima di rispondere */
-  function apriDb() { return new Promise(function (si, no) { var r = indexedDB.open('renko-cassa', 1); r.onupgradeneeded = function () { r.result.createObjectStore('kv'); }; r.onsuccess = function () { si(r.result); }; r.onerror = function () { no(r.error); }; r.onblocked = function () { no(new Error('memoria occupata')); }; }); }
+  /* ---- memoria del dispositivo: archivio.js */
   var pronta = (async function () {
     try {
-      db = await apriDb(); await new Promise(function (si, no) { var t = db.transaction('kv'), s = t.objectStore('kv'); CHIAVI.forEach(function (k) { s.get(k).onsuccess = function (e) { if (e.target.result !== undefined) D[k] = e.target.result; }; }); t.oncomplete = si; t.onerror = t.onabort = function () { no(t.error); }; });
-      D.coda.forEach(function (x) { x.occupato = false; if (x.p.fiscale === 'in_corso') { x.p.fiscale = 'incerto'; x.p.fiscale_msg = 'Il programma si è chiuso durante la stampa: guarda se lo scontrino è uscito'; } });
+      var v = await Magazzino.stato(); CHIAVI.forEach(function (k) { if (v[k] !== undefined) D[k] = v[k]; }); db = true;
+      D.coda.forEach(function (x) { x.occupato = false; x.inviando = false; if (x.p.fiscale === 'in_corso') { x.p.fiscale = x.c.fiscale = 'incerto'; x.p.fiscale_msg = x.c.fiscale_msg = 'Il programma si è chiuso durante la stampa: guarda se lo scontrino è uscito'; } });
       if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () { /* resta com'e' */ });
     } catch (e) { guasto = true; }
   })();
-  function salva(k, copia) {
-    if (guasto || !db) return Promise.reject(new Error('La memoria di questo dispositivo non è disponibile: senza rete non posso registrare vendite'));
-    return new Promise(function (si, no) { var t; try { t = db.transaction('kv', 'readwrite', { durability: copia ? 'relaxed' : 'strict' }); t.objectStore('kv').put(JSON.parse(JSON.stringify(D[k])), k); } catch (e) { return no(e); } t.oncomplete = function () { si(); }; t.onerror = t.onabort = function () { no(new Error('Memoria del dispositivo piena o non disponibile')); }; });
-  }
+  function salva(k, copia) { if (guasto || !db) return Promise.reject(new Error('La memoria di questo dispositivo non è disponibile: senza rete non posso registrare vendite')); return Magazzino.scrivi(k, D[k], copia); }
   var scritte = {};
   function tieni(k, v) { var j = JSON.stringify(v); D[k] = v; if (scritte[k] === j) return; scritte[k] = j; salva(k, true).catch(function () { /* e' solo una copia di riserva */ }); }
 

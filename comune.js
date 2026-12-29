@@ -1,5 +1,5 @@
-/* Renko Card 1.10.0 - funzioni comuni */
-var VERSIONE = '1.10.0';
+/* Renko Card 2.0.0 - funzioni comuni */
+var VERSIONE = '2.0.0';
 var sb = null;
 function $(s, r) { return (r || document).querySelector(s); }
 function $$(s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); }
@@ -61,7 +61,7 @@ function finestra(titolo, corpo, azioni, classe) {
   v.innerHTML = '<div class="finestra ' + (classe || '') + '" role="dialog" aria-modal="true"><h2>' + esc(titolo) + '</h2><div class="corpo">' + corpo + '</div><div class="azioni"></div></div>';
   /* La finestra esce con una breve dissolvenza: cambia classe subito, cosi' per il programma e' gia' chiusa */
   v.chiudi = function () {
-    if (v.chiusa) return; v.chiusa = true; v.className = 'veloEsce'; v.setAttribute('aria-hidden', 'true'); if (v.firstChild) v.firstChild.className = v.firstChild.className.replace('finestra', 'finestraEsce'); setTimeout(function () { if (v.parentNode) v.parentNode.removeChild(v); }, 170);
+    if (v.chiusa) return; v.chiusa = true; if (document.documentElement.classList.contains('leggera')) { if (v.parentNode) v.parentNode.removeChild(v); if (v.allaChiusura) v.allaChiusura(); return; } v.className = 'veloEsce'; v.setAttribute('aria-hidden', 'true'); if (v.firstChild) v.firstChild.className = v.firstChild.className.replace('finestra', 'finestraEsce'); setTimeout(function () { if (v.parentNode) v.parentNode.removeChild(v); }, 170);
     if (v.allaChiusura) v.allaChiusura();
   };
   azioni.forEach(function (a) {
@@ -107,10 +107,20 @@ function finestraCollegamento() {
     return { url: u, key: k };
   }
 }
+/* Una richiesta puo' restare appesa senza errore (Wi-Fi che cambia, tablet che risparmia energia). Le letture si ripetono dopo 5 secondi, il resto si chiude a 25 */
+function conLimite(u, o) {
+  var via = String(u && u.url || u), legge = (!o.method || o.method === 'GET') && via.indexOf('/rest/v1/') >= 0 || /\/rpc\/(staff_conto|staff_ricarica|staff_cerca_clienti|mio_profilo|mio_ruolo|tavolo_tieni)$/.test(via);
+  function prova(ms) { var a = new AbortController(), t = setTimeout(function () { a.abort(); }, ms), m = {}; for (var j in o) m[j] = o[j]; m.signal = a.signal; return fetch(u, m).finally(function () { clearTimeout(t); }); }
+  return legge ? prova(5000).catch(function () { return prova(7000); }) : prova(25000);
+}
 function avvia(opzioni, conOperatore) {
   opzioni = opzioni || {};
   /* Con ogni richiesta parte il gettone dell'operatore: i permessi li decide il database */
-  if (conOperatore) opzioni.global = { fetch: function (u, o) { var g = leggiLocale('renko_operatore'); if (g && String(u && u.url || u).indexOf('/rest/v1/') >= 0) { var h = new Headers(o && o.headers || {}), n = {}; for (var k in o) n[k] = o[k]; h.set('x-operatore', g); n.headers = h; o = n; } if (window.Rete && !(o && o.signal) && window.AbortController) { var a = new AbortController(), t = setTimeout(function () { a.abort(); }, 25000), m = {}; for (var j in o) m[j] = o[j]; m.signal = a.signal; return fetch(u, m).finally(function () { clearTimeout(t); }); } return fetch(u, o); } };
+  if (conOperatore) {
+    /* Una sola pagina usa l'accesso: il blocco condiviso del browser non serve, e su certi tablet resta chiuso finche' non si riapre l'app */
+    opzioni.auth = Object.assign({ lock: function (nome, attesa, f) { return f(); } }, opzioni.auth || {});
+    opzioni.global = { fetch: function (u, o) { var g = leggiLocale('renko_operatore'); if (g && String(u && u.url || u).indexOf('/rest/v1/') >= 0) { var h = new Headers(o && o.headers || {}), n = {}; for (var k in o) n[k] = o[k]; h.set('x-operatore', g); n.headers = h; o = n; } if (window.Rete && !(o && o.signal) && window.AbortController) { return conLimite(u, o || {}); } return fetch(u, o); } };
+  }
   var c = collegamentoAttuale();
   $$('[data-collega]').forEach(function (b) { b.onclick = finestraCollegamento; });
   $$('[data-versione]').forEach(function (b) { b.textContent = 'v' + VERSIONE; });

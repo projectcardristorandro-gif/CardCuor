@@ -12,8 +12,9 @@ var Statistiche = (function () {
     try {
       if (periodo === 'chiusure') return await chiusure(g);
       if (periodo === 'scelto') { dal = dal || giorno(gg(0)); al = al || dal; } else if (periodo !== 'corso') { var r = PER[periodo][1](); dal = giorno(r[0]); al = giorno(r[1]); }
-      var d = await rpc('cassa_statistiche', periodo === 'corso' ? {} : { p_dal: dal, p_al: al }); if (g !== giro) return; D = d; mostra();
-    } catch (e) { if (g !== giro) return; $('#sta').innerHTML = '<div class="scheda"><p>' + esc(traduci(e)) + '</p><button class="btn">Riprova</button></div>'; $('#sta .btn').onclick = carica; }
+      var k = periodo + (periodo === 'corso' ? '' : dal + al), M = window.Rete && Rete.preso('stat') || {}, prima = M[k]; if (prima) { D = prima.d; mostra(); $('#sta').insertAdjacentHTML('afterbegin', '<p class="aggiorno">Dati del ' + dataOra(prima.q) + ', aggiorno…</p>'); }
+      var d = await rpc('cassa_statistiche', periodo === 'corso' ? {} : { p_dal: dal, p_al: al }); if (g !== giro) return; if (window.Rete) { M[k] = { d: d, q: Date.now() }; Object.keys(M).sort(function (a, b) { return M[b].q - M[a].q; }).slice(6).forEach(function (x) { delete M[x]; }); Rete.tieni('stat', JSON.parse(JSON.stringify(M))); } D = d; mostra();
+    } catch (e) { if (g !== giro) return; if (prima) return avviso('Statistiche non aggiornate: ' + traduci(e), 'errore'); $('#sta').innerHTML = '<div class="scheda"><p>' + esc(traduci(e)) + '</p><button class="btn">Riprova</button></div>'; $('#sta .btn').onclick = carica; }
   }
   function blocco(t, l, intest, nome) { return '<section><h2>' + t + '</h2>' + tabella([intest[0], '>' + intest[1], '>Totale'], l.map(function (x) { return '<tr><td>' + esc(nome(x)) + '</td><td class="num">' + x.qta + '</td><td class="num">' + eur(x.totale) + '</td></tr>'; }), 'Niente da mostrare.') + '</section>'; }
   function dettaglio(d) {
