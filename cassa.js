@@ -1,6 +1,6 @@
 /* Modalita' cassa: solo conti pagati con card */
 (function () {
-  var imp = {}, io = { permessi: [] }, cate = [], prod = [], vari = [], stam = [], catSel = null, cli = null, righe = [], sconto = null, idConto = nuovoId(), inviato = false, pagando = false;
+  var imp = {}, io = { permessi: [] }, cate = [], prod = [], vari = [], stam = [], metodi = [], pag = [], aggiornaPag = null, catSel = null, cli = null, righe = [], sconto = null, idConto = nuovoId(), inviato = false, pagando = false;
   if (!avvia()) return;
   entra();
   async function entra() {
@@ -13,8 +13,8 @@
     } catch (e) { $('#accesso').innerHTML = '<div class="scheda accesso"><h1>Cassa</h1><p>' + esc(traduci(e)) + '</p><button class="btn largo">Riprova</button></div>'; $('#accesso .btn').onclick = entra; }
   }
   async function catalogo() {
-    var r = await Promise.all([ok(sb.from('impostazioni').select('*').eq('id', 1).single()), tutti('categorie'), tutti('prodotti'), tutti('varianti'), tutti('stampanti')]);
-    imp = r[0]; cate = r[1].filter(function (c) { return c.attiva; }); prod = r[2].filter(function (p) { return p.attivo && cate.some(function (c) { return c.id === p.categoria_id; }); }); vari = r[3].filter(function (x) { return x.attiva; }); stam = r[4];
+    var r = await Promise.all([ok(sb.from('impostazioni').select('*').eq('id', 1).single()), tutti('categorie'), tutti('prodotti'), tutti('varianti'), tutti('stampanti'), tutti('pagamenti')]);
+    imp = r[0]; cate = r[1].filter(function (c) { return c.attiva; }); prod = r[2].filter(function (p) { return p.attivo && cate.some(function (c) { return c.id === p.categoria_id; }); }); vari = r[3].filter(function (x) { return x.attiva; }); stam = r[4]; metodi = r[5].filter(function (x) { return x.attivo; });
     applicaColore(imp.colore); $('#negozio').textContent = imp.nome_negozio;
     if (!cate.some(function (c) { return c.id === catSel; })) catSel = cate.length ? cate[0].id : null;
     if (!inviato) allinea(); contaSospesi(); inviaEsiti();
@@ -32,9 +32,9 @@
   function lordo() { return righe.reduce(function (t, r) { return t + Math.round(r.prezzo * 100) * r.qta; }, 0) / 100; }
   function valSconto() { if (!sconto) return 0; var l = lordo(); return Math.min(l, sconto.tipo === 'perc' ? Math.round(l * sconto.v) / 100 : sconto.v); }
   function totale() { return Math.round((lordo() - valSconto()) * 100) / 100; }
-  function memorizza() { salvaLocale('renko_cassa_conto', JSON.stringify({ id: idConto, inviato: inviato, cli: cli, righe: righe, sconto: sconto })); }
-  function ripristina() { try { var d = JSON.parse(leggiLocale('renko_cassa_conto') || 'null'); if (d && d.id && (d.righe.length || d.inviato)) { idConto = d.id; inviato = d.inviato; cli = d.cli; righe = d.righe; righe.forEach(function (x) { x.v = x.v || []; x.nota = x.nota || ''; if (x.base === undefined) x.base = x.prezzo; }); sconto = d.sconto || null; if (!inviato) allinea(); if (inviato) avviso('C’è un pagamento da verificare: premi Paga per completarlo.', 'errore'); } } catch (e) { /* conto nuovo */ } }
-  function nuovo() { righe = []; cli = null; sconto = null; idConto = nuovoId(); inviato = false; memorizza(); disegna(); }
+  function memorizza() { salvaLocale('renko_cassa_conto', JSON.stringify({ id: idConto, inviato: inviato, cli: cli, righe: righe, sconto: sconto, pag: pag })); }
+  function ripristina() { try { var d = JSON.parse(leggiLocale('renko_cassa_conto') || 'null'); if (d && d.id && (d.righe.length || d.inviato)) { idConto = d.id; inviato = d.inviato; cli = d.cli; righe = d.righe; righe.forEach(function (x) { x.v = x.v || []; x.nota = x.nota || ''; if (x.base === undefined) x.base = x.prezzo; }); sconto = d.sconto || null; pag = d.inviato ? d.pag || [] : []; if (!inviato) allinea(); if (inviato) avviso('C’è un pagamento da verificare: premi Paga per completarlo.', 'errore'); } } catch (e) { /* conto nuovo */ } }
+  function nuovo() { righe = []; cli = null; sconto = null; pag = []; idConto = nuovoId(); inviato = false; memorizza(); disegna(); }
 
   function disegna() { disCat(); disProd(); disConto(); }
   function disCat() { $('#cat').innerHTML = cate.map(function (c) { return '<button data-c="' + c.id + '" aria-pressed="' + (c.id === catSel) + '" style="border-left-color:' + esc(c.colore) + '">' + esc(c.nome) + '</button>'; }).join(''); }
@@ -44,13 +44,13 @@
   }
   function disConto() {
     var t = totale();
-    $('#chi').innerHTML = cli ? '<div class="dati"><span><strong>' + esc(cli.nome + ' ' + cli.cognome) + '</strong>Card ' + cli.codice + '</span><b>' + eur(cli.saldo) + '</b></div><button class="testo" id="cambia">Cambia cliente</button>' : '<div class="vuoti"><button class="btn" id="qr">Leggi QR</button><button class="btn chiaro" id="cerca">Cerca cliente</button></div>';
-    if (cli) $('#cambia').onclick = cercaCliente; else { $('#qr').onclick = leggiQr; $('#cerca').onclick = cercaCliente; }
+    $('#chi').innerHTML = cli ? '<div class="dati"><span><strong>' + esc(cli.nome + ' ' + cli.cognome) + '</strong>Card ' + cli.codice + '</span><b>' + eur(cli.saldo) + '</b></div><div><button class="testo" id="cambia">Cambia</button> <button class="testo" id="senza">Senza cliente</button></div>' : '<div class="vuoti"><button class="btn" id="qr">Leggi QR</button><button class="btn chiaro" id="cerca">Cerca cliente</button></div>';
+    if (cli) { $('#cambia').onclick = function () { cercaCliente(); }; $('#senza').onclick = function () { if (bloccato()) return; cli = null; memorizza(); disConto(); }; } else { $('#qr').onclick = leggiQr; $('#cerca').onclick = function () { cercaCliente(); }; }
     $('#righe').innerHTML = righe.length ? righe.map(function (r, i) { var ex = r.v.map(function (id) { var x = variante(id); return x ? x.nome : ''; }).concat(r.nota || []).filter(Boolean).join(' · ');
       return '<div class="riga"><button class="nomeRiga" data-r="' + i + '"><b>' + esc(r.nome) + '</b>' + (ex ? '<em>' + esc(ex) + '</em>' : '') + '<small>' + eur(r.prezzo) + ' · modifica</small></button><div class="qta"><button data-m="' + i + '" aria-label="Togli uno">−</button><b>' + r.qta + '</b><button data-u="' + i + '" aria-label="Aggiungi uno">+</button></div><b class="num">' + num(r.prezzo * r.qta) + '</b></div>'; }).join('') : '<p class="vuoto">Tocca un prodotto per iniziare il conto.</p>';
-    var manca = cli && t > cli.saldo, sc = valSconto();
+    var sc = valSconto();
     $('#paga').innerHTML = (righe.length ? '<div class="strumenti"><button id="preconto">Preconto</button><button id="sconto">' + (sconto ? 'Cambia sconto' : 'Sconto') + '</button><button id="sospendi">Sospendi</button><button id="svuota">Svuota</button></div>' : '') +
-      (sc ? '<div class="parz"><span>Subtotale</span><span>' + eur(lordo()) + '</span></div><div class="parz"><span>Sconto' + (sconto.tipo === 'perc' ? ' ' + String(sconto.v).replace('.', ',') + '%' : '') + '</span><span>−' + eur(sc) + '</span></div>' : '') + '<div class="tot"><span>Totale</span><b>' + eur(t) + '</b></div>' + (manca ? '<p class="prova">Saldo insufficiente: mancano ' + eur(t - cli.saldo) + '</p>' : '') + '<button class="btn verde" id="ok"' + (cli && (inviato || t > 0 && !manca) ? '' : ' disabled') + '>' + (inviato ? 'Verifica pagamento' : cli ? 'Paga con card' : 'Scegli il cliente') + '</button>';
+      (sc ? '<div class="parz"><span>Subtotale</span><span>' + eur(lordo()) + '</span></div><div class="parz"><span>Sconto' + (sconto.tipo === 'perc' ? ' ' + String(sconto.v).replace('.', ',') + '%' : '') + '</span><span>−' + eur(sc) + '</span></div>' : '') + '<div class="tot"><span>Totale</span><b>' + eur(t) + '</b></div>' + '<button class="btn verde" id="ok"' + (inviato || t > 0 ? '' : ' disabled') + '>' + (inviato ? 'Verifica pagamento' : 'Paga') + '</button>';
     $('#ok').onclick = conferma; if (!righe.length) return;
     $('#preconto').onclick = function () { conBlocco(this, stampaPreconto); }; $('#sconto').onclick = scegliSconto; $('#sospendi').onclick = sospendi;
     $('#svuota').onclick = async function () { if (bloccato()) return; if (await chiedi('Svuotare il conto?', 'I prodotti inseriti verranno tolti.', 'Svuota', true)) nuovo(); };
@@ -123,20 +123,20 @@
 
   function scegli(c) {
     if (c.stato !== 'attivo') { avviso('Card ' + NOMI_STATO[c.stato].toLowerCase() + ': non si può usare.', 'errore'); return false; }
-    c.saldo = Number(c.saldo); cli = { id: c.id, nome: c.nome, cognome: c.cognome, codice: c.codice, saldo: c.saldo }; memorizza(); disConto(); return true;
+    c.saldo = Number(c.saldo); cli = { id: c.id, nome: c.nome, cognome: c.cognome, codice: c.codice, saldo: c.saldo }; memorizza(); disConto(); if (aggiornaPag) aggiornaPag(); return true;
   }
   async function daToken(t) {
     if (bloccato()) return false;
     try { var d = await rpc('staff_cerca_clienti', { p_testo: t }); if (!d.length) { avviso('QR non riconosciuto.', 'errore'); return false; } return scegli(d[0]); } catch (e) { avviso(traduci(e), 'errore'); return false; }
   }
-  function cercaCliente() {
+  function cercaCliente(poi) {
     if (bloccato()) return; var giro = 0, timer;
     var v = finestra('Cerca cliente', '<input id="q" placeholder="Nome, telefono, email o numero card" autocomplete="off"><div id="ris" style="margin-top:12px;min-height:220px"></div>', [{ t: 'Chiudi' }], 'larga');
     async function cerca() {
       var g = ++giro, t = $('#q', v).value.trim(); if (/^rc[0-9a-f]{32}$/i.test(t)) { if (await daToken(t)) v.chiudi(); else $('#q', v).value = ''; return; }
       try { var d = await rpc('staff_cerca_clienti', { p_testo: t, p_stato: 'attivo' }); if (g !== giro) return;
         $('#ris', v).innerHTML = d.length ? d.map(function (c, i) { return '<button class="scelta" data-i="' + i + '"><span><b>' + esc(c.nome + ' ' + c.cognome) + '</b><small>Card ' + c.codice + (c.telefono ? ' · ' + esc(c.telefono) : '') + '</small></span><b>' + eur(c.saldo) + '</b></button>'; }).join('') + (d.length === 50 ? '<p class="nota">Primi 50 risultati: scrivi il nome per restringere.</p>' : '') : '<p class="vuoto">Nessun cliente attivo trovato.</p>';
-        $('#ris', v).onclick = function (e) { var b = e.target.closest('[data-i]'); if (b && scegli(d[b.dataset.i])) v.chiudi(); };
+        $('#ris', v).onclick = function (e) { var b = e.target.closest('[data-i]'); if (b && scegli(d[b.dataset.i])) { v.chiudi(); if (poi) poi(); } };
       } catch (e) { $('#ris', v).innerHTML = '<p class="vuoto">' + esc(traduci(e)) + '</p>'; }
     }
     $('#q', v).oninput = function () { clearTimeout(timer); timer = setTimeout(cerca, 250); }; cerca();
@@ -157,26 +157,56 @@
   /* Lettore QR USB: scrive come una tastiera e finisce con Invio */
   var buf = '', ult = 0;
   document.addEventListener('keydown', function (e) {
-    if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName) || $('#app').hidden || !$('#pagina').hidden || $('.velo')) return; var ora = Date.now(); if (ora - ult > 300) buf = ''; ult = ora;
-    if (e.key === 'Enter') { if (/^rc[0-9a-f]{32}$/i.test(buf)) { e.preventDefault(); daToken(buf); } else if (buf.length > 3) { var c = buf, p = prod.filter(function (x) { return x.barcode === c; })[0]; e.preventDefault(); if (p) aggiungi(p.id); else avviso('Codice ' + c + ' non trovato.', 'errore'); } buf = ''; } else if (e.key.length === 1) buf += e.key;
+    if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName) || $('#app').hidden || !$('#pagina').hidden || ($('.velo') && !aggiornaPag)) return; var ora = Date.now(); if (ora - ult > 300) buf = ''; ult = ora;
+    if (e.key === 'Enter') { if (/^rc[0-9a-f]{32}$/i.test(buf)) { e.preventDefault(); daToken(buf); } else if (buf.length > 3 && !aggiornaPag) { var c = buf, p = prod.filter(function (x) { return x.barcode === c; })[0]; e.preventDefault(); if (p) aggiungi(p.id); else avviso('Codice ' + c + ' non trovato.', 'errore'); } buf = ''; } else if (e.key.length === 1) buf += e.key;
   }, true);
 
-  function conferma() {
-    if (inviato) return conBlocco($('#ok'), paga);
-    var t = totale();
-    finestra('Confermi il pagamento?', '<h3>' + esc(cli.nome + ' ' + cli.cognome) + ' · card ' + cli.codice + '</h3><table class="confronto"><tr><td>Saldo</td><td class="num">' + eur(cli.saldo) + '</td></tr><tr><td>Conto</td><td class="num">−' + eur(t) + '</td></tr><tr><td>Restano</td><td class="num">' + eur(cli.saldo - t) + '</td></tr></table>', [{ t: 'Indietro' }, { t: fiscaleSi() ? 'Conferma ed emetti scontrino' : 'Conferma e stampa', c: 'verde', f: paga }]);
+  function conferma() { if (inviato) return conBlocco($('#ok'), paga); pag = []; finestraPagamento(); }
+  /* ---- pagamento: uno o piu' metodi, con resto sui contanti. Importi in centesimi */
+  function cent(x) { return Math.round(Number(x) * 100); }
+  function finestraPagamento() {
+    var T = cent(totale()), dig = 0, cash = metodi.filter(function (m) { return m.tipo === 'contanti'; })[0];
+    if (!metodi.length) return avviso('Nessun pagamento attivo: creali in Archivi → Pagamenti.', 'errore');
+    var v = finestra('Pagamento', '<div class="pagG"><div id="pRie"></div><div><div class="visore" id="pVis"></div><div class="tasti" id="pTas">' + ['1', '2', '3', '4', '5', '6', '7', '8', '9', '00', '0', '⌫'].map(function (k) { return '<button type="button">' + k + '</button>'; }).join('') + '</div>' + (cash ? '<div class="banconote" id="pBan">' + [5, 10, 20, 50, 100].map(function (x) { return '<button type="button" data-b="' + x + '">' + x + ' €</button>'; }).join('') + '</div>' : '') + '</div><div class="metodi" id="pMet">' + metodi.map(function (m) { return '<button type="button" data-m="' + m.id + '" style="background:' + esc(m.colore) + ';color:' + testoSu(m.colore) + '">' + esc(m.nome) + '</button>'; }).join('') + '</div></div>',
+      [{ t: 'Indietro' }, { t: fiscaleSi() ? 'Emetti scontrino' : 'Conferma e stampa', c: 'verde grande', f: paga }], 'pagamento');
+    aggiornaPag = dis; v.allaChiusura = function () { aggiornaPag = null; if (!inviato) pag = []; };
+    function messo() { return pag.reduce(function (t, p) { return t + p.importo; }, 0); }
+    function trovaM(id) { return metodi.filter(function (m) { return m.id === id; })[0]; }
+    function dis() {
+      var resta = T - messo(), resto = pag.reduce(function (t, p) { return t + p.ricevuto - p.importo; }, 0);
+      $('#pRie', v).innerHTML = '<div class="tot"><span>Totale</span><b>' + eur(T / 100) + '</b></div>' + (cli ? '<p class="nota">' + esc(cli.nome + ' ' + cli.cognome) + ' · saldo card ' + eur(cli.saldo) + '</p>' : '') +
+        pag.map(function (p, i) { return '<div class="voceP"><span>' + esc(trovaM(p.id).nome) + '</span><b>' + eur(p.ricevuto / 100) + '</b><button type="button" data-t="' + i + '" aria-label="Togli ' + esc(trovaM(p.id).nome) + '">×</button></div>'; }).join('') +
+        (resta > 0 ? '<div class="tot resta"><span>Da pagare</span><b>' + eur(resta / 100) + '</b></div><p class="nota">Tocca il pagamento per saldare tutto, oppure scrivi prima un importo.</p>' : '<div class="tot bene"><span>' + (resto ? 'Resto' : 'Pagato') + '</span><b>' + (resto ? eur(resto / 100) : '✓') + '</b></div>');
+      $('#pVis', v).textContent = eur((dig || Math.max(resta, 0)) / 100); $('#pVis', v).classList.toggle('grigio', !dig);
+      var ok = $$('.azioni .btn', v)[1]; ok.disabled = resta !== 0; $$('#pMet button, #pBan button', v).forEach(function (b) { b.disabled = resta <= 0; });
+    }
+    function metti(m, scritto) {
+      var resta = T - messo(); if (resta <= 0) return;
+      if ((m.tipo === 'card' || m.chiede_cliente) && !cli) { var d0 = dig; cercaCliente(function () { dig = d0; metti(m, scritto); }); return; }
+      var x = scritto || dig || resta, p = { id: m.id, importo: Math.min(x, resta), ricevuto: 0 };
+      if (m.tipo === 'card') { var disp = cent(cli.saldo) - pag.reduce(function (t, y) { return t + (trovaM(y.id).tipo === 'card' ? y.importo : 0); }, 0); if (disp <= 0) { avviso('Il saldo della card è finito.', 'errore'); return; } if (disp < p.importo) { p.importo = disp; avviso('Saldo card insufficiente: usati ' + eur(disp / 100) + ', scegli come pagare il resto.', 'errore'); } }
+      else if (m.tipo !== 'contanti' && x > resta) avviso('Importo ridotto a quello da pagare: il resto si dà solo sui contanti.');
+      p.ricevuto = m.tipo === 'contanti' ? x : p.importo; dig = 0;
+      var u = pag.filter(function (y) { return y.id === m.id; })[0]; if (u) { u.importo += p.importo; u.ricevuto += p.ricevuto; } else pag.push(p); dis();
+    }
+    v.onclick = function (e) {
+      var b = e.target.closest('button'); if (!b || b.disabled) return;
+      if (b.dataset.m) metti(trovaM(b.dataset.m)); else if (b.dataset.b) metti(cash, Number(b.dataset.b) * 100); else if (b.dataset.t) { pag.splice(b.dataset.t, 1); dis(); }
+      else if (b.parentNode.id === 'pTas') { var k = b.textContent; dig = k === '⌫' ? Math.floor(dig / 10) : Math.min(9999900, Number(String(dig) + k)); dis(); }
+    };
+    dis();
   }
   async function paga() {
     if (pagando) return; pagando = true; inviato = true; memorizza(); var c;
     try {
-      c = await Promise.race([rpc('cassa_paga', { p_conto: idConto, p_cliente: cli.id, p_righe: righe.map(function (r) { return { prodotto_id: r.p, qta: r.qta, prezzo: r.base, varianti: r.v, nota: r.nota }; }), p_sconto: valSconto() }),
+      c = await Promise.race([rpc('cassa_paga', { p_conto: idConto, p_cliente: cli ? cli.id : null, p_righe: righe.map(function (r) { return { prodotto_id: r.p, qta: r.qta, prezzo: r.base, varianti: r.v, nota: r.nota }; }), p_sconto: valSconto(), p_pagamenti: pag.map(function (p) { return { id: p.id, importo: p.importo / 100, ricevuto: p.ricevuto / 100 }; }) }),
         new Promise(function (x, no) { setTimeout(function () { no(new Error('timeout')); }, 20000); })]);
     } catch (e) {
       pagando = false;
       if (isRete(e) || !e.code) { disConto(); avviso('Connessione caduta: non so se il pagamento è passato. Premi “Verifica pagamento”, non verrà scalato due volte.', 'errore'); return; }
       inviato = false; memorizza();                       // rifiutato dal cloud: nulla e' stato scalato
-      try { var a = await rpc('staff_cerca_clienti', { p_testo: String(cli.codice) }); if (a[0] && a[0].id === cli.id) cli.saldo = Number(a[0].saldo); } catch (x) { /* resta il vecchio */ }
-      disConto(); throw e;
+      if (cli) { try { var a = await rpc('staff_cerca_clienti', { p_testo: String(cli.codice) }); if (a[0] && a[0].id === cli.id) cli.saldo = Number(a[0].saldo); } catch (x) { /* resta il vecchio */ } }
+      disConto(); if (aggiornaPag) aggiornaPag(); throw e;
     }
     pagando = false; nuovo(); esito(c);
   }
@@ -208,13 +238,16 @@
     async function no() { if (!await chiedi('Lo scontrino non è uscito?', 'Controlla bene la carta e il giornale della fiscale: dopo la conferma potrai emetterlo di nuovo.', 'Non è uscito', true)) return; await registraEsito(c, { esito: 'errore', messaggio: 'Non uscito, confermato dall’operatore' }); }
     var d = document.createElement('div'); d.className = 'azioniFiscale'; b.forEach(function (x) { var k = document.createElement('button'); k.className = 'btn piccolo'; k.textContent = x[0]; k.onclick = function () { conBlocco(k, async function () { await x[1](); mostraFiscale(v, c); }); }; d.appendChild(k); }); if (b.length) st.appendChild(d);
   }
+  function testaEsito(c) {
+    return (Number(c.resto) ? '<div class="resto"><span>Resto da dare</span><b>' + eur(c.resto) + '</b></div>' : '') + '<p>' + c.pagamenti.map(function (p) { return esc(p.nome) + ' ' + eur(p.ricevuto); }).join(' · ') + (c.cliente ? '<br>' + esc(c.cliente) + (c.saldo_dopo !== null ? ' · restano <b>' + eur(c.saldo_dopo) + '</b> sulla card' : '') : '') + '</p>';
+  }
   function esito(c) {
     if (c.fiscale && c.fiscale !== 'no') {
-      var cf = c.gia_registrato ? [] : comande(c), w = finestra('Pagato: ' + eur(c.totale), '<p>' + esc(c.cliente) + ' · restano <b>' + eur(c.saldo_dopo) + '</b></p>' + (c.gia_registrato && comande(c).length ? '<p class="prova">Pagamento già registrato prima: controlla se le comande sono uscite.</p>' : '') + '<p id="st" class="prova" hidden></p><div id="stc"></div>', [{ t: 'Ristampa comande', f: async function () { await stampaComande(w, c, comande(c), true); return false; } }, { t: 'Nuovo conto', c: 'verde' }]);
+      var cf = c.gia_registrato ? [] : comande(c), w = finestra('Pagato: ' + eur(c.totale), testaEsito(c) + (c.gia_registrato && comande(c).length ? '<p class="prova">Pagamento già registrato prima: controlla se le comande sono uscite.</p>' : '') + '<p id="st" class="prova" hidden></p><div id="stc"></div>', [{ t: 'Ristampa comande', f: async function () { await stampaComande(w, c, comande(c), true); return false; } }, { t: 'Nuovo conto', c: 'verde' }]);
       if (!comande(c).length) $('.azioni .btn', w).hidden = true; stampaComande(w, c, cf, false);
       if (c.fiscale === 'da_emettere') emetti(w, c).catch(function (e) { c.fiscale_msg = traduci(e); mostraFiscale(w, c); }); else mostraFiscale(w, c); return;
     }
-    var s = EscPos.conto(c, imp, false), co = c.gia_registrato ? [] : comande(c), v = finestra('Pagato: ' + eur(c.totale), '<p>' + esc(c.cliente) + ' · restano <b>' + eur(c.saldo_dopo) + '</b></p>' + (c.gia_registrato && comande(c).length ? '<p class="prova">Pagamento già registrato prima: controlla se le comande sono uscite.</p>' : '') + '<p id="st" class="prova">Stampa in corso…</p><div id="stc"></div><pre class="ricevuta">' + esc(s.testo) + '</pre>', [{ t: 'Ristampa comande', f: async function () { await stampaComande(v, c, comande(c), true); return false; } }, { t: 'Ristampa', f: async function () { await stampa(v, EscPos.conto(c, imp, true), 1); return false; } }, { t: 'Nuovo conto', c: 'verde' }]);
+    var s = EscPos.conto(c, imp, false), co = c.gia_registrato ? [] : comande(c), v = finestra('Pagato: ' + eur(c.totale), testaEsito(c) + (c.gia_registrato && comande(c).length ? '<p class="prova">Pagamento già registrato prima: controlla se le comande sono uscite.</p>' : '') + '<p id="st" class="prova">Stampa in corso…</p><div id="stc"></div><pre class="ricevuta">' + esc(s.testo) + '</pre>', [{ t: 'Ristampa comande', f: async function () { await stampaComande(v, c, comande(c), true); return false; } }, { t: 'Ristampa', f: async function () { await stampa(v, EscPos.conto(c, imp, true), 1); return false; } }, { t: 'Nuovo conto', c: 'verde' }]);
     if (!comande(c).length) $('.azioni .btn', v).hidden = true;
     stampaComande(v, c, co, false); stampa(v, s, Number(imp.stampante_copie) || 1);
   }
@@ -230,7 +263,7 @@
   $('#bConti').onclick = function () {
     conBlocco(this, async function () {
       var d = await ok(sb.from('conti').select('id,numero,totale,stato,fiscale,creato_il,clienti(nome,cognome)').order('creato_il', { ascending: false }).limit(40));
-      var v = finestra('Ultimi conti', d.length ? d.map(function (c) { return '<button class="scelta" data-i="' + c.id + '"><span><b>N. ' + c.numero + ' · ' + esc(c.clienti.nome + ' ' + c.clienti.cognome) + '</b><small>' + dataOra(c.creato_il) + (c.stato === 'annullato' ? ' · ANNULLATO' : '') + (c.stato === 'pagato' && ['da_emettere', 'in_corso', 'errore', 'incerto'].indexOf(c.fiscale) >= 0 ? ' · <b class="daFare">SCONTRINO FISCALE DA CONTROLLARE</b>' : '') + '</small></span><b>' + eur(c.totale) + '</b></button>'; }).join('') : '<p class="vuoto">Ancora nessun conto.</p>', [{ t: 'Chiudi' }], 'larga');
+      var v = finestra('Ultimi conti', d.length ? d.map(function (c) { return '<button class="scelta" data-i="' + c.id + '"><span><b>N. ' + c.numero + ' · ' + esc(nomeCli(c.clienti)) + '</b><small>' + dataOra(c.creato_il) + (c.stato === 'annullato' ? ' · ANNULLATO' : '') + (c.stato === 'pagato' && ['da_emettere', 'in_corso', 'errore', 'incerto'].indexOf(c.fiscale) >= 0 ? ' · <b class="daFare">SCONTRINO FISCALE DA CONTROLLARE</b>' : '') + '</small></span><b>' + eur(c.totale) + '</b></button>'; }).join('') : '<p class="vuoto">Ancora nessun conto.</p>', [{ t: 'Chiudi' }], 'larga');
       $('.corpo', v).onclick = async function (e) { var b = e.target.closest('[data-i]'); if (!b) return; conBlocco(b, async function () { var c = await rpc('staff_conto', { p_conto: b.dataset.i }); var s = EscPos.conto(c, imp, true); var w = finestra('Conto n. ' + c.numero, '<p id="st" class="prova" hidden></p><pre class="ricevuta">' + esc(s.testo) + '</pre>', (c.stato === 'pagato' && puo('annulla', false) ? [{ t: 'Annulla conto', c: 'rosso', f: function () { v.chiudi(); setTimeout(function () { annullaConto(c, aggiornaCliente); }, 0); } }] : []).concat([{ t: 'Chiudi' }, { t: c.fiscale === 'no' ? 'Ristampa' : 'Copia non fiscale', c: '', f: async function () { try { await EscPos.stampa(s.byte, imp); avviso('Copia stampata'); } catch (e) { avviso(e.message, 'errore'); } return false; } }])); if (c.fiscale !== 'no' && c.stato === 'pagato') mostraFiscale(w, c); }); };
     });
   };
@@ -239,7 +272,7 @@
   /* ---- menu a tendina */
   var VOCI = [
     ['Impostazioni', 'Negozio, PayPal, stampante, accessi', function () { location.href = 'admin.html?da=cassa#impostazioni'; }],
-    ['Archivi', 'Categorie, prodotti, varianti, IVA', function () { pagina('Archivi', function (d) { Archivi.apri(d); }); }, 'archivi'],
+    ['Archivi', 'Categorie, prodotti, IVA, pagamenti', function () { pagina('Archivi', function (d) { Archivi.apri(d); }); }, 'archivi'],
     ['Statistiche e chiusura', 'Lettura, chiusura giornaliera, storico', function () { pagina('Statistiche', function (d) { Statistiche.apri(d, imp, io.permessi); }); }, 'statistiche'],
     ['Saldo cliente', 'Controlla e stampa saldo e movimenti', saldoCliente], null,
     ['Aggiorna prodotti', '', async function () { try { await catalogo(); disegna(); avviso('Prodotti aggiornati'); } catch (e) { avviso(traduci(e), 'errore'); } }],

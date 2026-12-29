@@ -1,5 +1,5 @@
-/* Renko Card 1.2.0 - funzioni comuni */
-var VERSIONE = '1.2.0';
+/* Renko Card 1.3.0 - funzioni comuni */
+var VERSIONE = '1.3.0';
 var sb = null;
 function $(s, r) { return (r || document).querySelector(s); }
 function $$(s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); }
@@ -15,6 +15,8 @@ function nuovoId() {
   return h.slice(0, 8) + '-' + h.slice(8, 12) + '-' + h.slice(12, 16) + '-' + h.slice(16, 20) + '-' + h.slice(20);
 }
 var NOMI_TIPO = { ricarica_contanti: 'Ricarica contanti', ricarica_paypal: 'Ricarica PayPal', spesa: 'Spesa', storno: 'Storno conto', rettifica: 'Rettifica' };
+var TIPI_PAG = { contanti: 'Contanti (con resto)', elettronico: 'Elettronico (POS, app)', card: 'Card prepagata (scala il saldo)', ticket: 'Ticket / buoni pasto', non_riscosso: 'Non riscosso', sconto: 'Sconto a pagare', altro: 'Altro' };
+function nomeCli(c, codice) { return c ? c.nome + ' ' + c.cognome + (codice ? ' (' + c.codice + ')' : '') : '—'; }
 var NOMI_STATO = { in_attesa: 'In attesa', attivo: 'Attivo', bloccato: 'Bloccato' };
 
 function salvaLocale(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* memoria non disponibile */ } }
@@ -133,8 +135,12 @@ function flag(v, n) { return $('[name="' + n + '"]', v).checked; }
 function scelta(l, n, v, o) { return '<label>' + l + '<select name="' + n + '">' + o.map(function (x) { return '<option value="' + esc(x[0]) + '"' + (String(x[0]) === String(v === null || v === undefined ? '' : v) ? ' selected' : '') + '>' + esc(x[1]) + '</option>'; }).join('') + '</select></label>'; }
 function frecce(i, n) { return '<button class="btn piccolo chiaro" data-su="' + i + '" aria-label="Sposta su"' + (i ? '' : ' disabled') + '>↑</button> <button class="btn piccolo chiaro" data-giu="' + i + '" aria-label="Sposta giù"' + (i < n - 1 ? '' : ' disabled') + '>↓</button>'; }
 async function tutti(tab) { var o = [], d; do { d = await ok(sb.from(tab).select('*').order('ordine').order('nome').range(o.length, o.length + 999)); o = o.concat(d); } while (d.length === 1000); return o; }
+/* Cosa succede ai soldi quando si annulla: la card si ricarica da sola, il resto no */
+function rimborsi(c) {
+  return '<ul class="elenco">' + c.pagamenti.map(function (p) { return '<li><span>' + esc(p.nome) + '<small>' + (p.tipo === 'card' ? 'Torna da solo sulla card di ' + esc(c.cliente) : p.tipo === 'non_riscosso' || p.tipo === 'sconto' ? 'Niente da restituire' : 'Da restituire a mano') + '</small></span><b>' + eur(p.importo) + '</b></li>'; }).join('') + '</ul>';
+}
 /* Annullo di un conto, usato da admin e cassa */
 function annullaConto(c, poi) {
-  finestra('Annullare il conto n. ' + c.numero + '?', '<p>' + esc(c.cliente) + ' riavrà <b>' + eur(c.totale) + '</b> sulla card.</p>' + (c.fiscale === 'emesso' ? '<p class="prova ko">Lo scontrino fiscale' + (c.fiscale_rif ? ' (' + esc(c.fiscale_rif) + ')' : '') + ' è già uscito: fai anche l’annullo sul registratore.</p>' : c.fiscale === 'in_corso' || c.fiscale === 'incerto' ? '<p class="prova ko">Prima controlla se lo scontrino fiscale è uscito.</p>' : '') + campo('Motivo', 'motivo', '', 'maxlength="200"'), [{ t: 'Indietro' }, { t: 'Annulla conto', c: 'rosso', f: async function (v) {
-    var m = val(v, 'motivo').trim(); if (!m) { avviso('Scrivi il motivo dell’annullo.', 'errore'); return false; } await rpc('admin_annulla_conto', { p_conto: c.id, p_motivo: m }); avviso('Conto annullato, credito restituito'); if (poi) poi(); } }]);
+  finestra('Annullare il conto n. ' + c.numero + '?', rimborsi(c) + (c.fiscale === 'emesso' ? '<p class="prova ko">Lo scontrino fiscale' + (c.fiscale_rif ? ' (' + esc(c.fiscale_rif) + ')' : '') + ' è già uscito: fai anche l’annullo sul registratore.</p>' : c.fiscale === 'in_corso' || c.fiscale === 'incerto' ? '<p class="prova ko">Prima controlla se lo scontrino fiscale è uscito.</p>' : '') + campo('Motivo', 'motivo', '', 'maxlength="200"'), [{ t: 'Indietro' }, { t: 'Annulla conto', c: 'rosso', f: async function (v) {
+    var m = val(v, 'motivo').trim(); if (!m) { avviso('Scrivi il motivo dell’annullo.', 'errore'); return false; } await rpc('admin_annulla_conto', { p_conto: c.id, p_motivo: m }); avviso('Conto annullato'); if (poi) poi(); } }]);
 }

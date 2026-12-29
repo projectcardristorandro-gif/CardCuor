@@ -35,7 +35,8 @@ var EscPos = (function () {
     c.righe.forEach(function (r) { p.coppia(r.qta + ' x ' + r.nome, num(r.totale)); if (r.qta > 1) p.riga('    ' + num(r.prezzo) + ' cad.'); if (r.varianti) p.riga('    + ' + r.varianti); if (r.nota) p.riga('    ' + r.nota); });
     if (Number(c.sconto)) { p.linea(); p.coppia('Subtotale', num(Number(c.totale) + Number(c.sconto))); p.coppia('Sconto', '-' + num(c.sconto)); }
     p.linea(); p.coppia('TOTALE EUR', num(c.totale), { grande: true }); p.linea();
-    p.coppia('Pagato con card n. ' + c.codice, num(c.totale)); p.riga(c.cliente); p.coppia('Saldo residuo EUR', num(c.saldo_dopo), { forte: true });
+    c.pagamenti.forEach(function (x) { p.coppia(x.nome + (x.tipo === 'card' ? ' n. ' + c.codice : ''), num(x.ricevuto)); }); if (Number(c.resto)) p.coppia('Resto', num(c.resto), { forte: true });
+    if (c.cliente) p.riga(c.cliente); if (c.saldo_dopo !== null) p.coppia('Saldo residuo EUR', num(c.saldo_dopo), { forte: true });
     if (c.operatore) p.riga('Operatore: ' + c.operatore);
     if (i.scontrino_piede) { p.linea(); p.riga(i.scontrino_piede, { centro: true }); }
     return p.fine();
@@ -49,7 +50,7 @@ var EscPos = (function () {
   }
   function comanda(c, righe, st, copia) {
     var p = crea(Number(st.colonne) || 48); p.riga(st.nome, { centro: true, grande: true }); if (copia) p.riga('*** RISTAMPA ***', { centro: true, forte: true });
-    p.coppia('Conto n. ' + c.numero, dataOra(c.creato_il).slice(-5), { forte: true }); p.riga(c.cliente + (c.operatore ? ' - ' + c.operatore : '')); p.linea();
+    p.coppia('Conto n. ' + c.numero, dataOra(c.creato_il).slice(-5), { forte: true }); p.riga([c.cliente, c.operatore].filter(Boolean).join(' - ')); p.linea();
     righe.forEach(function (r) { p.riga(r.qta + ' x ' + r.nome, { grande: true }); if (r.varianti) p.riga('  + ' + r.varianti, { forte: true }); if (r.nota) p.riga('  ' + r.nota, { forte: true }); }); p.linea(); return p.fine();
   }
   function saldo(c, mov, i) {
@@ -62,6 +63,7 @@ var EscPos = (function () {
     p.riga(i.nome_negozio, { centro: true, grande: true }); p.riga(t.titolo, { centro: true, forte: true }); if (t.sotto) p.riga(t.sotto, { centro: true }); p.riga(t.periodo, { centro: true }); p.linea();
     p.coppia('Conti', String(d.conti)); p.coppia('Scontrino medio', num(d.media)); if (d.sconti_n) p.coppia('Sconti (' + d.sconti_n + ')', '-' + num(d.sconti)); if (d.annullati_n) p.coppia('Conti annullati (' + d.annullati_n + ')', num(d.annullati));
     p.coppia('VENDUTO', num(d.totale), { grande: true }); if (Number(d.storni_prec)) { p.coppia('Annulli su conti precedenti', '-' + num(d.storni_prec)); p.coppia('NETTO', num(d.totale - d.storni_prec), { forte: true }); }
+    gruppo('PAGAMENTI', d.pagamenti || [], function (x) { return x.nome; }); if ((d.storni_pagamenti || []).length) gruppo('RIMBORSI DI CONTI PRECEDENTI', d.storni_pagamenti, function (x) { return x.nome; });
     if (d.iva.length) { p.linea(); p.riga('RIEPILOGO IVA', { forte: true }); d.iva.forEach(function (x) { p.coppia(x.nome, num(x.totale)); p.coppia('  imponibile ' + num(x.imponibile), 'imposta ' + num(x.imposta)); }); }
     gruppo('CATEGORIE', d.categorie, function (x) { return x.nome; }); if (t.prodotti) gruppo('PRODOTTI', d.prodotti, function (x) { return x.nome; }); gruppo('OPERATORI (conti)', d.operatori, function (x) { return x.nome; });
     p.linea(); p.riga('MOVIMENTI CARD', { forte: true }); for (k in NOMI_TIPO) if (mv[k]) p.coppia(NOMI_TIPO[k] + ' (' + mv[k].n + ')', num(mv[k].totale)); p.coppia('Credito totale dei clienti', num(d.credito)); p.linea(); p.riga('DOCUMENTO NON FISCALE', { centro: true }); return p.fine();
@@ -87,6 +89,8 @@ var EscPos = (function () {
     return new Promise(function (si) {
       if (!window.CassaBridge) return si({ esito: 'errore', messaggio: 'la fiscale stampa solo dall’app Renko Card Cassa', rif: '' });
       if (!window.CassaBridge.fiscale) return si({ esito: 'errore', messaggio: 'questa versione dell’app non stampa sulla fiscale: aggiornala', rif: '' });
+      if (lavoro.azione === 'scontrino' || lavoro.azione === 'iva') { var min = window.CassaBridge.windows ? [2, 2] : [1, 2], ver = String(window.CassaBridge.versione()).split('.').map(Number);
+        if (ver[0] < min[0] || ver[0] === min[0] && ver[1] < min[1]) return si({ esito: 'errore', messaggio: 'aggiorna l’app alla versione ' + min.join('.') + '.0 per usare i nuovi pagamenti', rif: '' }); }
       var id = 'f' + (++n); attF[id] = { si: si, t: setTimeout(function () { window.__fiscaleEsito(id, { esito: 'incerto', messaggio: 'La fiscale non ha risposto in tempo. Guarda se lo scontrino è uscito', rif: '' }); }, lavoro.azione === 'chiusura' ? 260000 : 150000) };
       window.CassaBridge.fiscale(id, JSON.stringify(lavoro));
     });

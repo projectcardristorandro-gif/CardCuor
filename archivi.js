@@ -2,11 +2,11 @@
    Stessa pagina in admin e nella cassa. */
 var Archivi = (function () {
   var V, D = {}, sez = 'categorie', catId = null, giro = 0;
-  var SEZ = [['categorie', 'Categorie e prodotti'], ['varianti', 'Varianti'], ['aliquote', 'Aliquote IVA'], ['stampanti', 'Stampanti comande']];
+  var SEZ = [['categorie', 'Categorie e prodotti'], ['varianti', 'Varianti'], ['aliquote', 'Aliquote IVA'], ['pagamenti', 'Pagamenti'], ['stampanti', 'Stampanti comande']];
   function apri(dove) { V = dove; catId = null; sez = 'categorie'; carica(); }
   async function carica() {
     var g = ++giro; if (!V.innerHTML || !$('.sezioni', V)) V.innerHTML = '<p class="vuoto">Caricamento…</p>';
-    try { var r = await Promise.all(['categorie', 'prodotti', 'varianti', 'aliquote', 'stampanti'].map(tutti)); if (g !== giro) return; D = { categorie: r[0], prodotti: r[1], varianti: r[2], aliquote: r[3], stampanti: r[4] }; disegna(); }
+    try { var r = await Promise.all(['categorie', 'prodotti', 'varianti', 'aliquote', 'stampanti', 'pagamenti'].map(tutti)); if (g !== giro) return; D = { categorie: r[0], prodotti: r[1], varianti: r[2], aliquote: r[3], stampanti: r[4], pagamenti: r[5] }; disegna(); }
     catch (e) { if (g !== giro) return; V.innerHTML = '<div class="scheda"><p>' + esc(traduci(e)) + '</p><button class="btn">Riprova</button></div>'; $('.btn', V).onclick = carica; }
   }
   function uno(t, id) { return D[t].filter(function (x) { return x.id === id; })[0]; }
@@ -15,7 +15,7 @@ var Archivi = (function () {
     var c = catId && uno('categorie', catId);
     V.innerHTML = '<div class="sezioni" role="tablist">' + SEZ.map(function (s) { return '<button role="tab" data-z="' + s[0] + '" aria-selected="' + (s[0] === sez) + '">' + s[1] + '</button>'; }).join('') + '</div><div id="arc"></div>';
     $('.sezioni', V).onclick = function (e) { var b = e.target.closest('[data-z]'); if (b) { sez = b.dataset.z; catId = null; disegna(); } };
-    if (c) prodotti(c); else ({ categorie: categorie, varianti: varianti, aliquote: aliquote, stampanti: stampanti })[sez]();
+    if (c) prodotti(c); else ({ categorie: categorie, varianti: varianti, aliquote: aliquote, stampanti: stampanti, pagamenti: pagamenti })[sez]();
   }
   async function salva(tab, id, d) { await ok(id ? sb.from(tab).update(d).eq('id', id) : sb.from(tab).insert(d)); await carica(); }
   function elimina(tab, r, testo) { return { t: 'Elimina', c: 'rosso', f: async function () { if (!await chiedi('Eliminare “' + r.nome + '”?', testo, 'Elimina', true)) return false; await ok(sb.from(tab).delete().eq('id', r.id)); if (r.id === catId) catId = null; await carica(); } }; }
@@ -74,10 +74,17 @@ var Archivi = (function () {
   }
   function aliquote() {
     var l = D.aliquote;
-    $('#arc').innerHTML = '<div class="testata"><h1>Aliquote IVA</h1><button class="btn" id="nuovo">Nuova aliquota</button></div>' + '<p class="nota">Il reparto fiscale è il numero del reparto programmato sul registratore con quell’IVA.</p>' + tabella(['Nome', '>Percentuale', '>Reparto fiscale', 'Ordine', ''], l.map(function (x, i) { return '<tr><td><b>' + esc(x.nome) + '</b></td><td class="num">' + num(x.percentuale) + ' %</td><td class="num">' + (x.reparto || '—') + '</td>' + coda(i, l); }), 'Nessuna aliquota.');
+    $('#arc').innerHTML = '<div class="testata"><h1>Aliquote IVA</h1><button class="btn" id="nuovo">Nuova aliquota</button></div>' + '<p class="nota">Il numero sulla fiscale è il reparto (o l’aliquota) programmato sul registratore con quell’IVA. Li trovi tutti insieme anche in Impostazioni → Stampante fiscale.</p>' + tabella(['Nome', '>Percentuale', '>N. sulla fiscale', 'Ordine', ''], l.map(function (x, i) { return '<tr><td><b>' + esc(x.nome) + '</b></td><td class="num">' + num(x.percentuale) + ' %</td><td class="num">' + (x.reparto || '—') + '</td>' + coda(i, l); }), 'Nessuna aliquota.');
     function mod(x) { var nuovo = !x; x = x || { nome: '', percentuale: 0, ordine: l.length }; var az = [{ t: 'Annulla' }, { t: 'Salva', c: '', f: async function (v) { var z = leggiImporto(val(v, 'perc')), rep = val(v, 'reparto').trim() ? Number(val(v, 'reparto')) : null; if (!val(v, 'nome').trim() || !(z >= 0 && z <= 100) || rep !== null && !(rep >= 1 && rep <= 99 && rep % 1 === 0)) { avviso('Controlla nome, percentuale e reparto (da 1 a 99).', 'errore'); return false; } await salva('aliquote', x.id, { nome: val(v, 'nome').trim(), percentuale: z, reparto: rep, ordine: x.ordine }); } }]; if (!nuovo) az.unshift(elimina('aliquote', x, 'Si può eliminare solo se nessuna categoria o prodotto la usa.'));
-      finestra(nuovo ? 'Nuova aliquota' : 'Modifica aliquota', campo('Nome', 'nome', x.nome, 'maxlength="30" placeholder="IVA 10%"') + '<div class="due">' + campo('Percentuale', 'perc', num(x.percentuale), 'inputmode="decimal"') + campo('Reparto sulla fiscale', 'reparto', x.reparto, 'inputmode="numeric" placeholder="Per esempio 1"') + '</div>' + '<p class="nota">Le modifiche valgono per i prossimi conti.</p>', az); }
+      finestra(nuovo ? 'Nuova aliquota' : 'Modifica aliquota', campo('Nome', 'nome', x.nome, 'maxlength="30" placeholder="IVA 10%"') + '<div class="due">' + campo('Percentuale', 'perc', num(x.percentuale), 'inputmode="decimal"') + campo('Numero sulla fiscale', 'reparto', x.reparto, 'inputmode="numeric" placeholder="Per esempio 1"') + '</div>' + '<p class="nota">Le modifiche valgono per i prossimi conti.</p>', az); }
     $('#nuovo').onclick = function () { mod(); }; azioniTab('aliquote', l, mod);
+  }
+  function pagamenti() {
+    var l = D.pagamenti;
+    $('#arc').innerHTML = '<div class="testata"><h1>Pagamenti</h1><button class="btn" id="nuovo">Nuovo pagamento</button></div><p class="nota">Sono i pulsanti che compaiono in cassa quando si paga. Il codice è quello del pagamento sul registratore.</p>' + tabella(['Pagamento', 'Tipo', '>Codice sulla fiscale', 'Stato', 'Ordine', ''], l.map(function (x, i) { return '<tr class="' + (x.attivo ? '' : 'spento') + '"><td><span class="pallino" style="background:' + esc(x.colore) + '"></span><b>' + esc(x.nome) + '</b>' + (x.chiede_cliente ? '<br><small>Chiede il cliente</small>' : '') + '</td><td>' + esc(TIPI_PAG[x.tipo]) + '</td><td class="num">' + (x.codice === null ? (x.tipo === 'contanti' || x.tipo === 'non_riscosso' ? 'automatico' : '—') : x.codice) + '</td><td>' + (x.attivo ? 'Visibile' : 'Nascosto') + '</td>' + coda(i, l); }), 'Nessun pagamento.');
+    function mod(x) { var nuovo = !x; x = x || { nome: '', tipo: 'elettronico', codice: null, colore: '#2f5fa8', chiede_cliente: false, attivo: true, ordine: l.length }; var az = [{ t: 'Annulla' }, { t: 'Salva', c: '', f: async function (v) { var k = val(v, 'codice').trim(), c = k === '' ? null : Number(k); if (!val(v, 'nome').trim() || c !== null && !(c >= 0 && c <= 99 && c % 1 === 0)) { avviso('Controlla nome e codice (da 0 a 99).', 'errore'); return false; } await salva('pagamenti', x.id, { nome: val(v, 'nome').trim(), tipo: val(v, 'tipo'), codice: c, colore: val(v, 'colore'), chiede_cliente: flag(v, 'cliente'), attivo: flag(v, 'attivo'), ordine: x.ordine }); } }]; if (!nuovo) az.unshift(elimina('pagamenti', x, 'I conti già fatti restano invariati.'));
+      finestra(nuovo ? 'Nuovo pagamento' : 'Modifica pagamento', campo('Nome sul pulsante e sullo scontrino', 'nome', x.nome, 'maxlength="22"') + '<div class="due">' + scelta('Tipo', 'tipo', x.tipo, Object.keys(TIPI_PAG).map(function (k) { return [k, TIPI_PAG[k]]; })) + campo('Codice sulla fiscale', 'codice', x.codice, 'inputmode="numeric" placeholder="Vuoto = automatico"') + '</div><p class="nota">Vuoto va bene solo per Contanti e, con protocollo Custom, per Non riscosso.</p>' + colori(x.colore) + spunta('Chiede di scegliere il cliente', 'cliente', x.chiede_cliente) + spunta('Visibile in cassa', 'attivo', x.attivo), az); legaColori(); }
+    $('#nuovo').onclick = function () { mod(); }; azioniTab('pagamenti', l, mod);
   }
   function stampanti() {
     var l = D.stampanti;
