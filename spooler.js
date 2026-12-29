@@ -46,7 +46,7 @@
       else {
         var presa = memoria(K_PRESA); if (!presa) { presa = nuovoId(); salvaLocale(K_PRESA, JSON.stringify(presa)); }
         var r = await tempo(rpc('spooler_prendi', { p_presa: presa }), 20000);
-        if (!r.attivo) { if (diciChiusura()) { /* gia' mostrato */ } else if (chiusa && chiusa.attiva) dici('ok', 'In attesa della chiusura', 'Chiusura fiscale alle ' + chiusa.ora + '. Lo scontrino delle ricariche PayPal è disattivato in Admin.'); else dici('attesa', 'Disattivato in Admin', 'Attiva lo scontrino delle ricariche in Impostazioni → Scontrino delle ricariche PayPal.'); }
+        if (!r.attivo) { if (diciChiusura()) { /* gia' mostrato */ } else if (chiusa && chiusa.attiva) dici('ok', 'In attesa della chiusura', 'Chiusura fiscale alle ' + chiusa.ora + '. Lo scontrino delle ricariche PayPal è disattivato in Admin.'); else dici('attesa', 'Disattivato in Admin', 'Attiva lo scontrino delle ricariche in Impostazioni → Scontrino delle ricariche.'); }
         else if (r.lavoro) { await stampa(r, presa); ancora = true; }
         else if (r.errore) dici('errore', 'Manca un’impostazione', r.errore + '.');
         else if (r.attendi) dici('ok', 'In ascolto', 'La cassa sta usando la fiscale: aspetto che finisca.');

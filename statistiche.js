@@ -35,7 +35,7 @@ var Statistiche = (function () {
     if (corso) $('#chiudi').onclick = chiudi;
   }
   function fiscale() { return imp.fiscale_protocollo && imp.fiscale_protocollo !== 'nessuna' && window.CassaBridge && window.CassaBridge.fiscale; }
-  function daFare() { return D.fiscali_da_fare ? '<p class="prova ko">Ci sono ' + D.fiscali_da_fare + ' conti con lo scontrino fiscale da emettere o da controllare: aprili da Ultimi conti.</p>' : ''; }
+  function daFare() { return D.fiscali_da_fare ? '<p class="prova ko">Ci sono ' + D.fiscali_da_fare + ' scontrini fiscali da emettere o da controllare: li trovi in Ultimi conti e in Carica credito → Ultime ricariche.</p>' : ''; }
   async function manda(a) { avviso('Attendi la fiscale…'); var r = await EscPos.fiscaleComando(a, imp); avviso(r.messaggio, r.esito === 'emesso' ? '' : 'errore'); }
   function chiudiFiscale() {
     finestra('Chiusura fiscale', daFare() + '<p>Azzera la giornata sul registratore e trasmette i corrispettivi. Riguarda <b>tutti</b> gli scontrini fatti su quella fiscale, anche da altre casse, e non si può annullare.</p>', [{ t: 'Indietro' }, { t: 'Esegui chiusura fiscale', c: 'rosso', f: function () { return manda('chiusura'); } }]);

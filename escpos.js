@@ -61,6 +61,10 @@ var EscPos = (function () {
     var p = crea(Number(i.stampante_colonne) || 48); p.riga(i.nome_negozio, { centro: true, grande: true }); p.linea(); p.riga(c.nome + ' ' + c.cognome, { forte: true }); p.coppia('Card n. ' + c.codice, dataOra(new Date()).replace(',', ''));
     p.coppia('SALDO EUR', num(c.saldo), { grande: true }); p.linea(); mov.forEach(function (m) { p.coppia(dataOra(m.creato_il).slice(0, 5) + ' ' + NOMI_TIPO[m.tipo], num(m.importo)); }); return p.fine();
   }
+  function ricarica(c, i) {
+    var p = crea(Number(i.stampante_colonne) || 48); p.riga(i.nome_negozio, { centro: true, grande: true }); if (i.scontrino_testa) p.riga(i.scontrino_testa, { centro: true }); p.linea(); p.riga('RICARICA CARD', { centro: true, forte: true }); p.riga(c.cliente, { forte: true }); p.coppia('Badge n. ' + c.codice, dataOra(c.creato_il).replace(',', '')); p.linea();
+    p.coppia('CARICO EUR', num(c.importo), { grande: true }); p.linea(); p.coppia('Contanti', num(c.ricevuto)); if (Number(c.resto)) p.coppia('Resto', num(c.resto), { forte: true }); p.coppia('Saldo card EUR', num(c.saldo_dopo), { forte: true }); if (c.operatore) p.riga('Operatore: ' + c.operatore); p.linea(); p.riga('DOCUMENTO NON FISCALE', { centro: true }); return p.fine();
+  }
   function statistiche(d, i, t) {
     var p = crea(Number(i.stampante_colonne) || 48), mv = d.movimenti, k;
     function gruppo(titolo, l, nome) { if (!l.length) return; p.linea(); p.riga(titolo, { forte: true }); l.forEach(function (x) { p.coppia(x.qta + ' ' + nome(x), num(x.totale)); }); }
@@ -95,10 +99,11 @@ var EscPos = (function () {
       if (!window.CassaBridge.fiscale) return si({ esito: 'errore', messaggio: 'questa versione dell’app non stampa sulla fiscale: aggiornala', rif: '' });
       if (lavoro.azione === 'scontrino' || lavoro.azione === 'iva') { var min = window.CassaBridge.windows ? [2, 2] : [1, 2], ver = String(window.CassaBridge.versione()).split('.').map(Number);
         if (ver[0] < min[0] || ver[0] === min[0] && ver[1] < min[1]) return si({ esito: 'errore', messaggio: 'aggiorna l’app alla versione ' + min.join('.') + '.0 per usare i nuovi pagamenti', rif: '' }); }
+      if (!window.CassaBridge.windows && (ver && (ver[0] < 1 || ver[0] === 1 && ver[1] < 3))) (lavoro.righe || []).forEach(function (x) { if (x.breve) x.nome = x.breve; });      // app Android vecchia: tutto nella descrizione
       var id = 'f' + (++n); attF[id] = { si: si, t: setTimeout(function () { window.__fiscaleEsito(id, { esito: 'incerto', messaggio: 'La fiscale non ha risposto in tempo. Guarda se lo scontrino è uscito', rif: '' }); }, lavoro.azione === 'chiusura' ? 260000 : 150000) };
       window.CassaBridge.fiscale(id, JSON.stringify(lavoro));
     });
   }
   function fiscaleComando(azione, i) { return fiscale({ azione: azione, protocollo: i.fiscale_protocollo, ip: i.fiscale_ip, porta: i.fiscale_porta }); }
-  return { fiscale: fiscale, fiscaleComando: fiscaleComando, preconto: preconto, avvisoCucina: avvisoCucina, pronto: pronto, manca: function () { return MANCA; }, comanda: comanda, saldo: saldo, statistiche: statistiche, conStampante: conStampante, conto: conto, prova: prova, stampa: stampa };
+  return { fiscale: fiscale, fiscaleComando: fiscaleComando, preconto: preconto, avvisoCucina: avvisoCucina, ricarica: ricarica, pronto: pronto, manca: function () { return MANCA; }, comanda: comanda, saldo: saldo, statistiche: statistiche, conStampante: conStampante, conto: conto, prova: prova, stampa: stampa };
 })();

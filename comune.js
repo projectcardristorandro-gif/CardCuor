@@ -1,5 +1,5 @@
-/* Renko Card 1.6.0 - funzioni comuni */
-var VERSIONE = '1.6.0';
+/* Renko Card 1.7.0 - funzioni comuni */
+var VERSIONE = '1.7.0';
 var sb = null;
 function $(s, r) { return (r || document).querySelector(s); }
 function $$(s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); }
@@ -176,4 +176,4 @@ async function scontrinoAzione(b, poi) {
 }
 
 var PERMESSI = { archivi: 'Archivi, sala e layout', statistiche: 'Statistiche e lettura', chiusura: 'Chiusura giornaliera', sconto: 'Sconti', annulla: 'Annullo conti e tavoli' };
-var PERMESSI_OP = { incassa: 'Incassare i conti', prezzo: 'Battere a prezzo libero', non_riscosso: 'Usare Non riscosso e Sconto a pagare', togli: 'Togliere dal tavolo ciò che è già in cucina', sconto: PERMESSI.sconto, annulla: PERMESSI.annulla, statistiche: PERMESSI.statistiche, chiusura: PERMESSI.chiusura, archivi: PERMESSI.archivi };
+var PERMESSI_OP = { incassa: 'Incassare i conti', ricarica: 'Caricare credito in contanti sulle card', prezzo: 'Battere a prezzo libero', non_riscosso: 'Usare Non riscosso e Sconto a pagare', togli: 'Togliere dal tavolo ciò che è già in cucina', sconto: PERMESSI.sconto, annulla: PERMESSI.annulla, statistiche: PERMESSI.statistiche, chiusura: PERMESSI.chiusura, archivi: PERMESSI.archivi };
