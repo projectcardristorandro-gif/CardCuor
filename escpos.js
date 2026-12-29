@@ -28,7 +28,7 @@ var EscPos = (function () {
     var p = crea(Number(i.stampante_colonne) || 48);
     p.riga(i.nome_negozio, { centro: true, grande: true });
     if (i.scontrino_testa) p.riga(i.scontrino_testa, { centro: true });
-    p.linea(); p.coppia('Conto n. ' + c.numero, dataOra(c.creato_il).replace(',', ''));
+    p.linea(); p.coppia('Conto n. ' + c.numero, dataOra(c.creato_il).replace(',', '')); if (c.tavolo) p.riga('Tavolo ' + c.tavolo + (c.sala ? ' - ' + c.sala : '') + (c.coperti ? ' - coperti ' + c.coperti : ''));
     if (copia) p.riga('*** COPIA ***', { centro: true, forte: true });
     if (c.stato === 'annullato') p.riga('*** ANNULLATO ***', { centro: true, forte: true });
     p.linea();
@@ -42,17 +42,20 @@ var EscPos = (function () {
     return p.fine();
   }
   /* Preconto: solo promemoria, prima del pagamento */
-  function preconto(righe, sconto, totale, cliente, i) {
+  function preconto(righe, sconto, totale, cliente, i, tavolo) {
     var p = crea(Number(i.stampante_colonne) || 48); p.riga(i.nome_negozio, { centro: true, grande: true }); if (i.scontrino_testa) p.riga(i.scontrino_testa, { centro: true });
-    p.riga('PRECONTO', { centro: true, forte: true }); p.riga(dataOra(new Date()).replace(',', ''), { centro: true }); p.linea();
+    p.riga('PRECONTO', { centro: true, forte: true }); if (tavolo) p.riga(tavolo, { centro: true, forte: true }); p.riga(dataOra(new Date()).replace(',', ''), { centro: true }); p.linea();
     righe.forEach(function (r) { p.coppia(r.qta + ' x ' + r.nome, num(r.prezzo * r.qta)); if (r.dett) p.riga('    ' + r.dett); }); p.linea();
     if (sconto) p.coppia('Sconto', '-' + num(sconto)); p.coppia('TOTALE EUR', num(totale), { grande: true }); if (cliente) p.riga(cliente); p.linea(); p.riga('DOCUMENTO NON FISCALE', { centro: true }); return p.fine();
   }
   function comanda(c, righe, st, copia) {
     var p = crea(Number(st.colonne) || 48); p.riga(st.nome, { centro: true, grande: true }); if (copia) p.riga('*** RISTAMPA ***', { centro: true, forte: true });
-    p.coppia('Conto n. ' + c.numero, dataOra(c.creato_il).slice(-5), { forte: true }); p.riga([c.cliente, c.operatore].filter(Boolean).join(' - ')); p.linea();
-    righe.forEach(function (r) { p.riga(r.qta + ' x ' + r.nome, { grande: true }); if (r.varianti) p.riga('  + ' + r.varianti, { forte: true }); if (r.nota) p.riga('  ' + r.nota, { forte: true }); }); p.linea(); return p.fine();
+    if (c.titolo) { p.riga(c.titolo, { centro: true, grande: true }); p.coppia(c.sala + (c.coperti ? ' - coperti ' + c.coperti : ''), dataOra(c.creato_il).slice(-5), { forte: true }); }
+    else p.coppia((c.tavolo ? 'Tavolo ' + c.tavolo + ' - ' : '') + 'Conto n. ' + c.numero, dataOra(c.creato_il).slice(-5), { forte: true });
+    p.riga([c.cliente, c.operatore].filter(Boolean).join(' - ')); p.linea();
+    righe.slice().sort(function (a, b) { return (b.storno ? 1 : 0) - (a.storno ? 1 : 0); }).forEach(function (r) { p.riga((r.storno ? 'ANNULLA ' : '') + r.qta + ' x ' + r.nome, { grande: true }); if (r.varianti) p.riga('  + ' + r.varianti, { forte: true }); if (r.nota) p.riga('  ' + r.nota, { forte: true }); }); p.linea(); return p.fine();
   }
+  function avvisoCucina(testo, operatore, st) { var p = crea(Number(st.colonne) || 48); p.riga(st.nome, { centro: true, forte: true }); p.linea(); p.riga(testo, { grande: true, centro: true }); p.linea(); p.coppia(operatore, dataOra(new Date()).slice(-5)); return p.fine(); }
   function saldo(c, mov, i) {
     var p = crea(Number(i.stampante_colonne) || 48); p.riga(i.nome_negozio, { centro: true, grande: true }); p.linea(); p.riga(c.nome + ' ' + c.cognome, { forte: true }); p.coppia('Card n. ' + c.codice, dataOra(new Date()).replace(',', ''));
     p.coppia('SALDO EUR', num(c.saldo), { grande: true }); p.linea(); mov.forEach(function (m) { p.coppia(dataOra(m.creato_il).slice(0, 5) + ' ' + NOMI_TIPO[m.tipo], num(m.importo)); }); return p.fine();
@@ -65,7 +68,7 @@ var EscPos = (function () {
     p.coppia('VENDUTO', num(d.totale), { grande: true }); if (Number(d.storni_prec)) { p.coppia('Annulli su conti precedenti', '-' + num(d.storni_prec)); p.coppia('NETTO', num(d.totale - d.storni_prec), { forte: true }); }
     gruppo('PAGAMENTI', d.pagamenti || [], function (x) { return x.nome; }); if ((d.storni_pagamenti || []).length) gruppo('RIMBORSI DI CONTI PRECEDENTI', d.storni_pagamenti, function (x) { return x.nome; });
     if (d.iva.length) { p.linea(); p.riga('RIEPILOGO IVA', { forte: true }); d.iva.forEach(function (x) { p.coppia(x.nome, num(x.totale)); p.coppia('  imponibile ' + num(x.imponibile), 'imposta ' + num(x.imposta)); }); }
-    gruppo('CATEGORIE', d.categorie, function (x) { return x.nome; }); if (t.prodotti) gruppo('PRODOTTI', d.prodotti, function (x) { return x.nome; }); gruppo('OPERATORI (conti)', d.operatori, function (x) { return x.nome; });
+    gruppo('CATEGORIE', d.categorie, function (x) { return x.nome; }); if (t.prodotti) gruppo('PRODOTTI', d.prodotti, function (x) { return x.nome; }); if ((d.sale || []).some(function (x) { return x.nome !== 'Banco'; })) { gruppo('SALE (conti)', d.sale, function (x) { return x.nome; }); p.coppia('Coperti', String(d.coperti)); } gruppo('OPERATORI (conti)', d.operatori, function (x) { return x.nome; });
     p.linea(); p.riga('MOVIMENTI CARD', { forte: true }); for (k in NOMI_TIPO) if (mv[k]) p.coppia(NOMI_TIPO[k] + ' (' + mv[k].n + ')', num(mv[k].totale)); p.coppia('Credito totale dei clienti', num(d.credito)); p.linea(); p.riga('DOCUMENTO NON FISCALE', { centro: true }); return p.fine();
   }
   function prova(i) { var p = crea(Number(i.stampante_colonne) || 48); p.riga(i.nome_negozio, { centro: true, grande: true }); p.linea(); p.riga('PROVA DI STAMPA', { centro: true, forte: true }); p.coppia('Accenti: à è é ì ò ù', 'EUR 1,00'); p.linea(); return p.fine(); }
@@ -96,5 +99,5 @@ var EscPos = (function () {
     });
   }
   function fiscaleComando(azione, i) { return fiscale({ azione: azione, protocollo: i.fiscale_protocollo, ip: i.fiscale_ip, porta: i.fiscale_porta }); }
-  return { fiscale: fiscale, fiscaleComando: fiscaleComando, preconto: preconto, pronto: pronto, manca: function () { return MANCA; }, comanda: comanda, saldo: saldo, statistiche: statistiche, conStampante: conStampante, conto: conto, prova: prova, stampa: stampa };
+  return { fiscale: fiscale, fiscaleComando: fiscaleComando, preconto: preconto, avvisoCucina: avvisoCucina, pronto: pronto, manca: function () { return MANCA; }, comanda: comanda, saldo: saldo, statistiche: statistiche, conStampante: conStampante, conto: conto, prova: prova, stampa: stampa };
 })();

@@ -1,5 +1,5 @@
-/* Renko Card 1.4.1 - funzioni comuni */
-var VERSIONE = '1.4.1';
+/* Renko Card 1.5.0 - funzioni comuni */
+var VERSIONE = '1.5.0';
 var sb = null;
 function $(s, r) { return (r || document).querySelector(s); }
 function $$(s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); }
@@ -53,7 +53,11 @@ async function conBlocco(btn, fn) {
 function finestra(titolo, corpo, azioni, classe) {
   var v = document.createElement('div'); v.className = 'velo';
   v.innerHTML = '<div class="finestra ' + (classe || '') + '" role="dialog" aria-modal="true"><h2>' + esc(titolo) + '</h2><div class="corpo">' + corpo + '</div><div class="azioni"></div></div>';
-  v.chiudi = function () { if (v.parentNode) v.parentNode.removeChild(v); if (v.allaChiusura) v.allaChiusura(); };
+  /* La finestra esce con una breve dissolvenza: cambia classe subito, cosi' per il programma e' gia' chiusa */
+  v.chiudi = function () {
+    if (v.chiusa) return; v.chiusa = true; v.className = 'veloEsce'; v.setAttribute('aria-hidden', 'true'); if (v.firstChild) v.firstChild.className = v.firstChild.className.replace('finestra', 'finestraEsce'); setTimeout(function () { if (v.parentNode) v.parentNode.removeChild(v); }, 170);
+    if (v.allaChiusura) v.allaChiusura();
+  };
   azioni.forEach(function (a) {
     var b = document.createElement('button'); b.type = 'button'; b.textContent = a.t; b.className = 'btn ' + (a.c === undefined ? 'chiaro' : a.c);
     b.onclick = function () { if (!a.f) return v.chiudi(); conBlocco(b, async function () { var r = await a.f(v); if (r !== false) v.chiudi(); }); };
@@ -109,6 +113,7 @@ function applicaColore(c) {
   if (!/^#[0-9a-f]{6}$/i.test(c || '')) return;
   document.documentElement.style.setProperty('--marca', c); document.documentElement.style.setProperty('--su-marca', testoSu(c));
 }
+function scurisci(c, q) { var n = parseInt(String(c).slice(1), 16); return 'rgb(' + [n >> 16, n >> 8 & 255, n & 255].map(function (x) { return Math.round(x * (1 - q)); }).join(',') + ')'; }
 function testoSu(c) { var n = parseInt(c.slice(1), 16); return (0.299 * (n >> 16) + 0.587 * (n >> 8 & 255) + 0.114 * (n & 255)) > 150 ? '#14262b' : '#ffffff'; }
 /* Accesso per il personale (admin e cassa) */
 function moduloAccesso(dove, titolo, conCrea, poi) {
