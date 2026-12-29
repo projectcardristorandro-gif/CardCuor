@@ -90,11 +90,11 @@
     var r = $('#ricarica');
     if (!conf.paypal_attivo) { r.innerHTML = '<h2>Ricarica</h2><p>Puoi ricaricare in contanti direttamente in cassa.</p>'; return; }
     r.innerHTML = '<h2>Ricarica online</h2>' + (conf.paypal_ambiente === 'sandbox' ? '<p class="prova">Modalità di prova: nessun pagamento reale.</p>' : '') + '<div class="tagli">' +
-      conf.tagli.map(function (t) { return '<button type="button" data-t="' + t + '" aria-pressed="false">' + (t % 1 ? num(t) : t) + ' €</button>'; }).join('') + '</div><label>Altro importo (da ' + eur(conf.ricarica_min) + ' a ' + eur(conf.ricarica_max) + ')<input id="altro" inputmode="decimal" placeholder="Per esempio 25"></label><div id="paypal"></div><p class="nota" id="aiuto">Scegli un importo per vedere i metodi di pagamento.</p>';
+      conf.tagli.map(function (t) { return '<button type="button" data-t="' + t + '" aria-pressed="false">' + (t % 1 ? num(t) : t) + ' €</button>'; }).join('') + '</div><label>Altro importo (da ' + eur(conf.ricarica_min) + ' a ' + eur(conf.ricarica_max) + ')<input id="altro" inputmode="decimal" placeholder="Per esempio 25"></label><div id="pulsanti-pp"></div><p class="nota" id="aiuto">Scegli un importo per vedere i metodi di pagamento.</p>';
     function scegli(v) {
       importo = v >= conf.ricarica_min && v <= conf.ricarica_max ? v : null;
       $$('[data-t]', r).forEach(function (b) { b.setAttribute('aria-pressed', String(Number(b.dataset.t) === importo)); });
-      $('#paypal').hidden = !importo; $('#aiuto').textContent = importo ? 'Puoi pagare con il conto PayPal o con una carta. In cassa puoi ricaricare in contanti.' : 'Scegli un importo per vedere i metodi di pagamento.';
+      $('#pulsanti-pp').hidden = !importo; $('#aiuto').textContent = importo ? 'Puoi pagare con il conto PayPal o con una carta. In cassa puoi ricaricare in contanti.' : 'Scegli un importo per vedere i metodi di pagamento.';
       if (importo) mostraPaypal();
     }
     $$('[data-t]', r).forEach(function (b) { b.onclick = function () { $('#altro').value = ''; scegli(Number(b.dataset.t)); }; });
@@ -103,12 +103,12 @@
   function caricaSdk() {
     if (!sdk) sdk = new Promise(function (si, no) {
       var s = document.createElement('script'); s.src = 'https://www.paypal.com/sdk/js?client-id=' + encodeURIComponent(conf.paypal_client_id) + '&currency=EUR&locale=it_IT&intent=capture';
-      s.onload = si; s.onerror = function () { sdk = null; no(new Error('PayPal non si carica. Controlla la connessione e riprova.')); }; document.head.appendChild(s);
+      s.onload = function () { if (window.paypal && typeof window.paypal.Buttons === 'function') return si(); sdk = null; s.remove(); no(new Error('PayPal non si è avviato. Ricarica la pagina e riprova.')); }; s.onerror = function () { sdk = null; no(new Error('PayPal non si carica. Controlla la connessione e riprova.')); }; document.head.appendChild(s);
     });
     return sdk;
   }
   async function mostraPaypal() {
-    var d = $('#paypal'); if (d.dataset.fatto) return; d.dataset.fatto = '1';
+    var d = $('#pulsanti-pp'); if (d.dataset.fatto) return; d.dataset.fatto = '1';
     try {
       await caricaSdk();
       await window.paypal.Buttons({
