@@ -1,0 +1,53 @@
+/* Scontrino ESC/POS: crea i byte per la stampante e l'anteprima a video */
+var EscPos = (function () {
+  var MAPPA = { 'à': 0x85, 'è': 0x8A, 'é': 0x82, 'ì': 0x8D, 'ò': 0x95, 'ù': 0x97, 'À': 0xB7, 'È': 0xD4, 'É': 0x90, 'Ì': 0xDE, 'Ò': 0xE3, 'Ù': 0xEB, 'ç': 0x87, 'ñ': 0xA4, 'ö': 0x94, 'ü': 0x81, 'ä': 0x84, '°': 0xF8 };
+  function pulisci(t) { return String(t === null || t === undefined ? '' : t).replace(/€/g, 'EUR').replace(/[’‘`]/g, "'").replace(/[“”]/g, '"').replace(/[–—]/g, '-').replace(/[\x00-\x09\x0b-\x1f\x7f]/g, ' '); }
+  function crea(col) {
+    var b = [0x1B, 0x40, 0x1B, 0x74, 2], testo = [];             // reset, tabella PC850
+    function byte(s) { for (var i = 0; i < s.length; i++) { var c = s.charAt(i), n = s.charCodeAt(i); b.push(n < 127 ? n : (MAPPA[c] || 63)); } }
+    var o = {
+      riga: function (t, op) {
+        op = op || {}; var l = op.grande ? Math.floor(col / 2) : col;
+        pulisci(t).split('\n').forEach(function (p) {
+          do { var s = p.slice(0, l); if (p.length > l && s.lastIndexOf(' ') > l / 2) s = s.slice(0, s.lastIndexOf(' ')); p = p.slice(s.length).replace(/^ /, '');
+            b.push(0x1B, 0x61, op.centro ? 1 : 0, 0x1B, 0x45, op.forte || op.grande ? 1 : 0, 0x1D, 0x21, op.grande ? 0x11 : 0); byte(s); b.push(10);
+            testo.push((op.centro ? new Array(Math.max(0, Math.floor((col - s.length) / 2)) + 1).join(' ') : '') + s);
+          } while (p.length);
+        }); return o;
+      },
+      coppia: function (a, z, op) {
+        op = op || {}; var l = op.grande ? Math.floor(col / 2) : col; a = pulisci(a); z = pulisci(z);
+        if (a.length + z.length + 1 > l) { o.riga(a, op); a = ''; }
+        return o.riga(a + new Array(Math.max(1, l - a.length - z.length) + 1).join(' ') + z, op);
+      },
+      linea: function () { return o.riga(new Array(col + 1).join('-')); },
+      fine: function () { b.push(0x1B, 0x64, 4, 0x1D, 0x56, 66, 0); return { byte: b, testo: testo.join('\n') }; }
+    }; return o;
+  }
+  function conto(c, i, copia) {
+    var p = crea(Number(i.stampante_colonne) || 48);
+    p.riga(i.nome_negozio, { centro: true, grande: true });
+    if (i.scontrino_testa) p.riga(i.scontrino_testa, { centro: true });
+    p.linea(); p.coppia('Conto n. ' + c.numero, dataOra(c.creato_il).replace(',', ''));
+    if (copia) p.riga('*** COPIA ***', { centro: true, forte: true });
+    if (c.stato === 'annullato') p.riga('*** ANNULLATO ***', { centro: true, forte: true });
+    p.linea();
+    c.righe.forEach(function (r) { p.coppia(r.qta + ' x ' + r.nome, num(r.totale)); if (r.qta > 1) p.riga('    ' + num(r.prezzo) + ' cad.'); });
+    p.linea(); p.coppia('TOTALE EUR', num(c.totale), { grande: true }); p.linea();
+    p.coppia('Pagato con card n. ' + c.codice, num(c.totale)); p.riga(c.cliente); p.coppia('Saldo residuo EUR', num(c.saldo_dopo), { forte: true });
+    if (c.operatore) p.riga('Operatore: ' + c.operatore);
+    if (i.scontrino_piede) { p.linea(); p.riga(i.scontrino_piede, { centro: true }); }
+    return p.fine();
+  }
+  function prova(i) { var p = crea(Number(i.stampante_colonne) || 48); p.riga(i.nome_negozio, { centro: true, grande: true }); p.linea(); p.riga('PROVA DI STAMPA', { centro: true, forte: true }); p.coppia('Accenti: à è é ì ò ù', 'EUR 1,00'); p.linea(); return p.fine(); }
+  /* Stampa tramite l'app Android. Restituisce una promessa. */
+  var attese = {}, n = 0;
+  window.__stampaEsito = function (id, bene, msg) { var a = attese[id]; if (!a) return; delete attese[id]; clearTimeout(a.t); if (bene) a.si(); else a.no(new Error(msg || 'Stampa non riuscita')); };
+  function stampa(byte, i) {
+    if (!window.CassaBridge) return Promise.reject(new Error('Per stampare serve l’app Android della cassa'));
+    if (!i.stampante_ip) return Promise.reject(new Error('Imposta l’IP della stampante in Admin → Impostazioni'));
+    var s = ''; for (var k = 0; k < byte.length; k++) s += String.fromCharCode(byte[k]);
+    return new Promise(function (si, no) { var id = 's' + (++n); attese[id] = { si: si, no: no, t: setTimeout(function () { window.__stampaEsito(id, false, 'La stampante non risponde'); }, 20000) }; window.CassaBridge.stampa(id, i.stampante_ip, Number(i.stampante_porta), btoa(s)); });
+  }
+  return { conto: conto, prova: prova, stampa: stampa };
+})();
