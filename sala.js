@@ -12,11 +12,11 @@ var Sala = (function () {
   }
   function chiudi() { S().hidden = true; modifica = false; scelta = null; sel = null; }
   /* Legge la sala e ne tiene una copia, che serve se cade la rete */
-  async function chiediSala() { var r = await Promise.all([tutti('sale'), tutti('tavoli'), ok(sb.from('tavoli_conti').select('id,tavolo_id,versione,coperti,totale,aperto_il,preconto_il,dispositivo,dispositivo_nome,visto_il,dati'))]); if (!Rete.giu()) Rete.tieni('sala', { sale: r[0], tavoli: r[1], conti: r[2] }); return r; }
+  async function chiediSala() { var r = await Promise.all([tutti('sale'), tutti('tavoli'), ok(sb.from('tavoli_conti').select('id,tavolo_id,versione,coperti,totale,aperto_il,preconto_il,dispositivo,dispositivo_nome,visto_il,dati'))]); if (!Rete.giu()) Rete.tieni('sala', { sale: r[0], tavoli: r[1], conti: r[2], t: Date.now() }); return r; }
   function fotografa() { chiediSala().catch(function () { /* al prossimo giro */ }); }
   async function carica() {
     var g = ++giro, r; if (!Rete.giu()) try { r = await chiediSala(); } catch (e) { if (!isRete(e) || !await Rete.caduta()) throw e; }
-    if (Rete.giu()) { var q = Rete.sala(); if (!q) throw new Error('La sala non è ancora stata scaricata su questo dispositivo: serve la rete almeno una volta'); r = [q.sale, q.tavoli, q.conti]; } if (g !== giro) return;
+    if (Rete.giu()) { var q; try { q = await Rete.salaOra(); } catch (e) { if (!e.tornata) throw e; } if (!q) return carica(); r = [q.sale, q.tavoli, q.conti]; } if (g !== giro) return;
     sale = r[0]; tavoli = r[1]; conti = r[2]; esiste = tavoli.length > 0; if (!sale.some(function (x) { return x.id === salaId; })) salaId = sale.length ? sale[0].id : null; disegna();
   }
   setInterval(async function () { if (!aperta() || modifica || document.hidden || $('.velo')) return; try { await carica(); } catch (e) { /* al prossimo giro */ } }, 5000);

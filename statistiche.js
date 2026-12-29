@@ -36,7 +36,7 @@ var Statistiche = (function () {
   }
   function fiscale() { return imp.fiscale_protocollo && imp.fiscale_protocollo !== 'nessuna' && window.CassaBridge && window.CassaBridge.fiscale; }
   function daFare() { return D.fiscali_da_fare ? '<p class="prova ko">Ci sono ' + D.fiscali_da_fare + ' documenti fiscali da emettere o da controllare: li trovi in Ultimi conti.</p>' : ''; }
-  async function manda(a) { avviso('Attendi la fiscale…'); var r = await EscPos.fiscaleComando(a, imp); avviso(r.messaggio, r.esito === 'emesso' ? '' : 'errore'); }
+  async function manda(a) { avviso('Attendi la fiscale…'); var r = await EscPos.fiscaleComando(a, imp); avviso(r.messaggio, r.esito === 'emesso' ? '' : 'errore'); if (a === 'chiusura' && r.esito === 'emesso') await rpc('fiscale_chiusa'); }
   function chiudiFiscale() {
     finestra('Chiusura fiscale', daFare() + '<p>Azzera la giornata sul registratore e trasmette i corrispettivi. Riguarda <b>tutti</b> gli scontrini fatti su quella fiscale, anche da altre casse, e non si può annullare.</p>', [{ t: 'Indietro' }, { t: 'Esegui chiusura fiscale', c: 'rosso', f: function () { return manda('chiusura'); } }]);
   }

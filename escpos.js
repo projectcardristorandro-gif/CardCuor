@@ -29,6 +29,7 @@ var EscPos = (function () {
     p.riga(i.nome_negozio, { centro: true, grande: true });
     if (i.scontrino_testa) p.riga(i.scontrino_testa, { centro: true });
     p.linea(); p.coppia('Conto n. ' + c.numero, dataOra(c.creato_il).replace(',', '')); if (c.tavolo) p.riga('Tavolo ' + c.tavolo + (c.sala ? ' - ' + c.sala : '') + (c.coperti ? ' - coperti ' + c.coperti : ''));
+    if (docN(c.fiscale_rif)) p.riga(docN(c.fiscale_rif).toUpperCase(), { forte: true });
     if (copia) p.riga('*** COPIA ***', { centro: true, forte: true });
     if (c.stato === 'annullato') p.riga('*** ANNULLATO ***', { centro: true, forte: true });
     p.linea();

@@ -1,7 +1,7 @@
 /* Cassa senza rete: conserva sul dispositivo listino, sala e vendite, e al ritorno della rete riporta tutto nel cloud.
    Le vendite hanno un codice scelto qui: anche se un invio si ripete, nel cloud ne resta una sola. */
 var Rete = (function () {
-  var giu = false, viva = 0, D = { coda: [], tavoli: {}, sospesi: [], cat: null, sala: null, pin: {}, gett: {}, prog: 0 }, db = null, guasto = false, inCorso = null, sonda = null, app = {};
+  var giu = false, viva = 0, D = { coda: [], tavoli: {}, sospesi: [], cat: null, sala: null, pin: {}, gett: {}, prog: 0, capo: null, num: null }, db = null, guasto = false, inCorso = null, sonda = null, app = {};
   var CHIAVI = Object.keys(D);
   /* ---- memoria: IndexedDB, che scrive davvero su disco prima di rispondere */
   function apriDb() { return new Promise(function (si, no) { var r = indexedDB.open('renko-cassa', 1); r.onupgradeneeded = function () { r.result.createObjectStore('kv'); }; r.onsuccess = function () { si(r.result); }; r.onerror = function () { no(r.error); }; r.onblocked = function () { no(new Error('memoria occupata')); }; }); }
@@ -21,7 +21,7 @@ var Rete = (function () {
 
   /* ---- la rete c'e'? Si chiede al cloud, perche' il Wi-Fi puo' esserci anche senza Internet */
   async function prova() {
-    if (navigator.onLine === false) return false; var c = collegamentoAttuale(), a = new AbortController(), t = setTimeout(function () { a.abort(); }, 5000);
+    if (navigator.onLine === false) return false; var c = collegamentoAttuale(), a = new AbortController(), t = setTimeout(function () { a.abort(); }, 4000);
     try { var r = await fetch(c.url + '/rest/v1/rpc/config_pubblica', { method: 'POST', headers: { apikey: c.key, 'content-type': 'application/json' }, body: '{}', cache: 'no-store', signal: a.signal }), x = await r.text(); if (r.status < 500 && x.charAt(0) === '{') { viva = Date.now(); return true; } return false; } catch (e) { return false; } finally { clearTimeout(t); }
   }
   function possibile() { return !!D.cat && !guasto; }
@@ -31,11 +31,15 @@ var Rete = (function () {
     if (!sonda) sonda = (async function () { if (await prova()) return false; if (navigator.onLine !== false) { await pausa(700); if (await prova()) return false; } stacca(); return true; })().finally(function () { sonda = null; });
     return sonda;
   }
-  function stacca() { if (giu) return; giu = true; mostra(); if (app.cambiata) app.cambiata(true); }
+  function stacca() { if (giu) return; giu = true; attesaDa = 0; mostra(); (Lan.attiva() && !D.capo ? eleggi() : Promise.resolve()).then(function () { if (giu && app.cambiata) app.cambiata(true); }); }
   function pausa(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
   setInterval(function () { if (!app.dentro) return; if (giu) torna(); else if (Date.now() - viva > 20000) caduta(); else if (D.coda.length && !inCorso && Date.now() - tentato > (D.coda.some(function (x) { return x.errore; }) ? 60000 : 5000)) inviaCoda(); }, 7000);
+  setInterval(bada, 4000);
   window.addEventListener('offline', function () { if (app.dentro) caduta(); }); window.addEventListener('online', function () { if (giu) torna(); });
-  async function torna() { if (inCorso) return inCorso; if (!await prova()) return false; return sincronizza(); }
+  async function torna() { if (inCorso) return inCorso; if (!await prova()) return false;
+    /* Prima riporta i tavoli chi li tiene per tutti, poi rientrano gli altri: altrimenti vedrebbero la sala vecchia */
+    if (legato()) try { var r = await Lan.manda(D.capo, 'chi', { sveglia: true }, 3000); if (r.attivo) { attesaDa = attesaDa || Date.now(); if (Date.now() - attesaDa < 45000) { if (solo) await rientra(D.capo); inviaCoda(); return false; } } } catch (e) { /* non risponde: si va avanti */ }
+    if (inCorso) return inCorso; return sincronizza(); }
 
   /* ---- invio */
   async function chiama(fn, par) {
@@ -60,20 +64,23 @@ var Rete = (function () {
   function sincronizza() {
     if (inCorso) return inCorso;
     inCorso = (async function () {
-      mostra(true); var n = D.coda.length, avvisi = []; if (!await inviaCoda()) return false; n -= D.coda.length; if (!await inviaSospesi(avvisi)) return false;
+      mostra(true); var n = D.coda.length, avvisi = [], aperto = null, tardi = {}, era1 = legato() ? D.capo : null; if (!await inviaCoda()) return false; n -= D.coda.length; if (!await inviaSospesi(avvisi)) return false;
+      if (era1 && !solo && app.aperto && app.aperto()) try { aperto = await Lan.manda(era1, 'dopo', { id: app.aperto() }, 3000); } catch (e) { /* si rilegge dal cloud */ }
       while (true) {
-        if (app.salva) await app.salva(); var k = Object.keys(D.tavoli); if (!k.length) break; var t = D.tavoli[k[0]], r;
+        if (app.salva) try { await app.salva(); } catch (e) { /* si salva nel cloud tra un attimo */ } var k = Object.keys(D.tavoli).sort(function (a, b) { return (tardi[a] || 0) - (tardi[b] || 0) || (D.tavoli[b].chiuso ? 1 : 0) - (D.tavoli[a].chiuso ? 1 : 0); }); if (!k.length) break; var t = D.tavoli[k[0]], r; if (tardi[k[0]] > k.length) t.forza = true;
         try { r = await chiama('tavolo_fuori_rete', { p: t }); } catch (e) {
           if (isRete(e) || !e.code) return false; avvisi.push('Tavolo ' + t.nome + ': ' + traduci(e) + (t.chiuso ? '' : '. Il suo conto è tra i Sospesi'));
           if (!t.chiuso) { D.sospesi.push(sospesoDi(t)); await salva('sospesi'); if (!await inviaSospesi(avvisi)) return false; } delete D.tavoli[k[0]]; await salva('tavoli'); if (app.tavolo) app.tavolo(t.id, null); continue;
         }
+        if (r.esito === 'aspetta') { tardi[k[0]] = (tardi[k[0]] || 0) + 1; continue; }                              // il suo nuovo tavolo si libera tra poco
+        dopo[t.id] = r.esito === 'ok' ? { vl: t.vl || 1, versione: r.versione } : { via: true };
         if (r.messaggio) avvisi.push(accenti(r.messaggio)); var ora = D.tavoli[k[0]];
         if (r.esito !== 'ok') { delete D.tavoli[k[0]]; notaTavolo({ id: t.id, chiuso: true }); if (app.tavolo) app.tavolo(t.id, null, t.chiuso); }
         else if (ora !== t) { ora.base = r.versione; }                                      // cambiato mentre partiva: un altro giro
-        else { delete D.tavoli[k[0]]; notaTavolo({ id: t.id, versione: r.versione, tavolo_id: t.tavolo_id, dati: t.dati, totale: t.totale, coperti: t.coperti, aperto_il: t.aperto_il, preconto_il: t.preconto ? t.aperto_il : null }); if (app.tavolo) app.tavolo(t.id, r.versione); }
+        else { delete D.tavoli[k[0]]; notaTavolo({ id: t.id, versione: r.versione, vl: 0, tavolo_id: t.tavolo_id, dati: t.dati, totale: t.totale, coperti: t.coperti, aperto_il: t.aperto_il, preconto_il: t.preconto ? t.aperto_il : null }); if (app.tavolo) app.tavolo(t.id, { versione: r.versione }); }
         await salva('tavoli');
       }
-      var era = giu; giu = false; viva = Date.now(); if (era && app.cambiata) app.cambiata(false);
+      var era = giu; giu = false; viva = Date.now(); D.capo = null; D.num = null; solo = false; salva('capo').catch(function () { /* si rimette a posto alla prossima */ }); salva('num').catch(function () { /* come sopra */ }); if (D.sala) D.sala.da = null; if (era && app.cambiata) app.cambiata(false, aperto);
       var male = D.coda.filter(function (x) { return x.errore; }).length;
       if (avvisi.length || male) finestra('Rete tornata: da controllare', (n ? '<p>Vendite inviate: <b>' + n + '</b>.</p>' : '') + (male ? '<p class="prova ko">' + male + (male === 1 ? ' vendita non è stata accettata' : ' vendite non sono state accettate') + ' dal cloud. Resta qui: aprila da Ultimi conti per vedere il motivo.</p>' : '') + avvisi.map(function (a) { return '<p class="prova">' + esc(a) + '.</p>'; }).join(''), [{ t: 'Ho capito', c: '' }]);
       else if (era) avviso(n ? 'Rete tornata: ' + (n === 1 ? 'inviata 1 vendita' : 'inviate ' + n + ' vendite') + ' al cloud' : 'Rete tornata');
@@ -82,12 +89,12 @@ var Rete = (function () {
     return inCorso;
   }
   function mostra(invio) {
-    var b = $('#rete'), n = D.coda.length; if (!b) return; b.hidden = !giu && !n; b.className = giu ? '' : 'attesa'; b.textContent = invio ? 'Invio al cloud…' : (giu ? 'Senza rete' : 'Da inviare') + (n ? ' · ' + n + (n === 1 ? ' vendita' : ' vendite') : '');
+    var b = $('#rete'), n = D.coda.length; if (!b) return; b.hidden = !giu && !n; b.className = giu ? '' : 'attesa'; b.textContent = invio ? 'Invio al cloud…' : (giu ? 'Senza rete' + (legato() ? solo ? ', da solo' : ' · con ' + Lan.nome(D.capo) : '') : 'Da inviare') + (n ? ' · ' + n + (n === 1 ? ' vendita' : ' vendite') : '');
   }
   function dettagli() {
     finestra(giu ? 'La cassa lavora senza rete' : 'Vendite da inviare', '<p>' + (giu ? 'Puoi battere, incassare, stampare scontrini e comande e usare i tavoli. Le vendite restano su questo dispositivo e partono da sole quando torna la rete.' : 'Queste vendite sono salvate qui e il programma continua a inviarle.') + '</p><ul class="elenco"><li><span>Vendite da inviare</span><b>' + D.coda.length + '</b></li><li><span>Tavoli da aggiornare</span><b>' + Object.keys(D.tavoli).length + '</b></li><li><span>Conti sospesi qui</span><b>' + D.sospesi.length + '</b></li></ul>' +
-      (giu ? '<p class="prova">Senza rete non si possono usare il saldo delle card, le ricariche e gli annulli. I tavoli aperti adesso non si vedono sugli altri dispositivi finché non torna la rete.</p>' : '') + D.coda.filter(function (x) { return x.errore; }).map(function (x) { return '<p class="prova ko">' + esc(x.c.numero) + ', ' + eur(x.c.totale) + ': ' + esc(x.errore) + '</p>'; }).join(''),
-      [{ t: 'Chiudi' }, { t: 'Riprova adesso', c: '', f: async function () { if (giu ? !await torna() : !await inviaCoda()) { avviso('Il cloud non risponde ancora.', 'errore'); return false; } } }]);
+      (giu ? '<p class="prova">Senza rete non si possono usare il saldo delle card, le ricariche e gli annulli. </p><p class="prova' + (legato() && solo ? ' ko' : '') + '">' + (!Lan.attiva() ? 'I tavoli aperti adesso non si vedono sugli altri dispositivi finché non torna la rete.' : D.capo === Lan.mio ? 'Questo dispositivo tiene i tavoli per tutti: lascialo acceso.' : solo ? esc(Lan.nome(D.capo)) + ' non risponde nella rete locale: per ora i tuoi tavoli li vedi solo tu. Mi riallineo da solo.' : 'I tavoli sono condivisi con gli altri tramite <b>' + esc(Lan.nome(D.capo)) + '</b>.') + '</p>' : '') + D.coda.filter(function (x) { return x.errore; }).map(function (x) { return '<p class="prova ko">' + esc(x.c.numero) + ', ' + eur(x.c.totale) + ': ' + esc(x.errore) + '</p>'; }).join(''),
+      [{ t: 'Chiudi' }, { t: 'Riprova adesso', c: '', f: async function () { if (giu ? !await torna() : !await inviaCoda()) { avviso('Non ancora: continuo a riprovare da solo.', 'errore'); return false; } } }]);
   }
 
   /* ---- vendite */
@@ -124,19 +131,130 @@ var Rete = (function () {
     if (manca.length) return { errore: 'Manca il codice fiscale del pagamento: ' + manca.join(', ') + '. Impostalo in Impostazioni, Stampante fiscale' };
     return { azione: 'scontrino', protocollo: imp.fiscale_protocollo, ip: imp.fiscale_ip, porta: imp.fiscale_porta, inizio: imp.fiscale_inizio, iva_modo: cu ? imp.fiscale_iva_modo : 'reparto', pagamenti: pag, righe: righe, sconto: c.romana ? 0 : cent(c.sconto), totale: cent(c.totale), coda: ['Conto n. ' + x.c.numero] };
   }
-  async function aggiungi(x) { if (trova(x.p.id)) return trova(x.p.id); if (!x.c.numero) { D.prog++; await salva('prog'); x.c.numero = 'SR-' + D.prog; } D.coda.push(x); try { await salva('coda'); } catch (e) { D.coda.splice(D.coda.indexOf(x), 1); throw e; } mostra(); return x; }
+  async function aggiungi(x, ferma) { x.occupato = !!ferma; if (trova(x.p.id)) return trova(x.p.id); if (!x.c.numero) { D.prog++; await salva('prog'); x.c.numero = 'SR-' + D.prog; } D.coda.push(x); try { await salva('coda'); } catch (e) { D.coda.splice(D.coda.indexOf(x), 1); throw e; } mostra(); return x; }
   function trova(id) { return D.coda.filter(function (x) { return x.p.id === id; })[0]; }
   async function attendi(x) { while (x.inviando) await pausa(150); return D.coda.indexOf(x) >= 0; }
   async function esito(x, r) { x.p.fiscale = x.c.fiscale = r.esito; x.p.fiscale_rif = x.c.fiscale_rif = r.rif || ''; x.p.fiscale_msg = x.c.fiscale_msg = r.messaggio || ''; await salva('coda'); }
 
-  /* ---- tavoli: ultima fotografia della sala piu' quello che si e' fatto qui */
-  function notaTavolo(k) { if (!D.sala) return; var l = D.sala.conti, i = l.map(function (x) { return x.id; }).indexOf(k.id), v; if (k.chiuso) { if (i >= 0) l.splice(i, 1); } else if (i >= 0) { for (v in k) l[i][v] = k[v]; } else if (k.tavolo_id) l.push(k); tieni('sala', D.sala); }
+  /* ---- tavoli senza Internet. Decide un dispositivo solo, il "riferimento": gli altri gli chiedono tutto nella rete locale,
+     cosi' due palmari non scrivono mai sullo stesso conto senza saperlo. Se non risponde, ognuno va avanti da solo e si riallinea dopo */
+  var solo = false, dopo = {}, usi = {}, via = {}, fatti = {}, fila = Promise.resolve(), elezione = null, attesaDa = 0, giri = 0, badando = false;
+  function legato() { return Lan.attiva() && !!D.capo && D.capo !== Lan.mio; }
+  function errore(codice, testo) { var e = new Error(testo); e.code = codice; return e; }
+  function copiaDi(x) { return JSON.parse(JSON.stringify(x)); }
+  function notaTavolo(k) { if (k.chiuso) via[k.id] = Date.now(); if (!D.sala) return; var l = D.sala.conti, i = l.map(function (x) { return x.id; }).indexOf(k.id), v; if (k.chiuso) { if (i >= 0) l.splice(i, 1); } else if (i >= 0) { for (v in k) l[i][v] = k[v]; } else if (k.tavolo_id) l.push(k); tieni('sala', D.sala); }
+  function vista(t) { return { id: t.id, tavolo_id: t.tavolo_id, coperti: t.coperti, versione: t.base, vl: t.vl || 1, dati: t.dati, totale: t.totale, aperto_il: t.aperto_il, preconto_il: t.preconto ? t.aperto_il : null }; }
   function sala() {
-    if (!D.sala) return null; var c = D.sala.conti.filter(function (k) { return !D.tavoli[k.id]; });
-    Object.keys(D.tavoli).forEach(function (z) { var t = D.tavoli[z]; if (!t.chiuso) c.push({ id: t.id, tavolo_id: t.tavolo_id, coperti: t.coperti, versione: t.base, dati: t.dati, totale: t.totale, aperto_il: t.aperto_il, preconto_il: t.preconto ? t.aperto_il : null }); });
-    return { sale: D.sala.sale, tavoli: D.sala.tavoli, conti: JSON.parse(JSON.stringify(c)) };
+    if (!D.sala) return null; var c = D.sala.conti.filter(function (k) { return !D.tavoli[k.id]; }); Object.keys(D.tavoli).forEach(function (z) { if (!D.tavoli[z].chiuso) c.push(vista(D.tavoli[z])); });
+    c = copiaDi(c); c.forEach(function (k) { var u = usi[k.id]; k.vl = k.vl || 0; if (u && Date.now() - u.t < 90000) { k.dispositivo = u.disp; k.dispositivo_nome = u.nome; k.eta = Date.now() - u.t; } });
+    return { sale: D.sala.sale, tavoli: D.sala.tavoli, conti: c };
   }
-  async function tavolo(t) { var p = D.tavoli[t.id]; if (p) { t.base = p.base; t.firme = p.firme.concat(t.firme || []); } t.firme = (t.firme || []).slice(-40); t.salvataggio = nuovoId(); t.firme.push(t.salvataggio); D.tavoli[t.id] = JSON.parse(JSON.stringify(t)); await salva('tavoli'); }
+  function corrente(id) {
+    var e = D.tavoli[id]; if (e) return { e: e, vl: e.vl || 1, base: e.base || 0, tavolo: e.tavolo_id, chiuso: !!e.chiuso, v: vista(e) };
+    var k = D.sala && D.sala.conti.filter(function (x) { return x.id === id; })[0]; return k ? { vl: k.vl || 0, base: k.versione || 0, tavolo: k.tavolo_id, v: k } : null;
+  }
+  function occupante(tavolo, tranne) { var s = sala(); return s && s.conti.filter(function (k) { return k.tavolo_id === tavolo && k.id !== tranne; })[0]; }
+  async function scrivi(x, c) {
+    var t = copiaDi(x), e = c && c.e; t.salvataggio = t.salvataggio || nuovoId(); t.base = c ? Math.max(c.base, c.vl ? 0 : x.base || 0) || null : x.base || null; t.vl = (c ? c.vl : 0) + 1;
+    if (e) { t.firme = e.firme.concat(t.firme || []); t.vlCapo = e.vlCapo; t.daCapo = e.daCapo; } else { t.firme = t.firme || []; delete t.vlCapo; delete t.daCapo; if (solo && c && D.sala.da === D.capo) { t.vlCapo = c.vl; t.daCapo = D.capo; } }
+    t.firme.push(t.salvataggio); t.firme = t.firme.slice(-60); D.tavoli[t.id] = t; await salva('tavoli'); return t.vl;
+  }
+  var OPERE = {
+    sala: function () { var s = sala(); if (!s) throw errore('NO', 'La sala non è ancora stata scaricata su questo dispositivo'); return s; },
+    leggi: function (m) { var c = corrente(m.id); return !c || c.chiuso ? null : copiaDi(c.v); },
+    apri: async function (m) {
+      var k = occupante(m.tavolo.id), u, nuovo = !k; if (nuovo) { var t = { id: nuovoId(), tavolo_id: m.tavolo.id, nome: m.tavolo.nome, coperti: m.coperti || 0, dati: { righe: [] }, totale: 0, aperto_il: new Date().toISOString(), disp: m.disp, operatore_nome: m.nome }; await scrivi(t, null); k = vista(D.tavoli[t.id]); }
+      u = usi[k.id]; var altri = u && u.disp !== m.disp && Date.now() - u.t < 90000 ? u.nome : null; if (!altri) usi[k.id] = { disp: m.disp, nome: m.nome, t: Date.now() }; k = copiaDi(k); k.occupato_da = altri; k.nuovo = nuovo; return k;
+    },
+    tieni: function (m) { var c = corrente(m.id), u = usi[m.id]; if (m.lascia) { if (u && u.disp === m.disp) delete usi[m.id]; } else usi[m.id] = { disp: m.disp, nome: m.nome, t: Date.now() }; return !c || c.chiuso ? null : { vl: c.vl }; },
+    salva: async function (x) {
+      var c = corrente(x.id); if (c && c.e && c.e.salvataggio === x.salvataggio) return { vl: c.e.vl };                                 // risposta persa: era gia' passato
+      if (c ? c.chiuso : !x.base || occupante(x.tavolo_id, x.id)) throw errore('RC001', 'Il tavolo è stato chiuso da un altro dispositivo');
+      if (c && ((x.vl || 0) !== c.vl || !c.vl && (x.base || 0) < c.base)) throw errore('RC002', 'Il tavolo è stato modificato da un altro dispositivo'); return { vl: await scrivi(x, c) };
+    },
+    sposta: async function (m) {
+      var c = corrente(m.id), d = occupante(m.dest.id, m.id), t, r; if (!c || c.chiuso) throw errore('RC001', 'Il tavolo è stato chiuso da un altro dispositivo'); if (c.tavolo === m.dest.id) return copiaDi(c.v); if ((m.vl || 0) !== c.vl) throw errore('RC002', 'Il tavolo è stato modificato da un altro dispositivo');
+      if (c.v.dati.romana && c.v.dati.romana.pagate || d && d.dati.romana && d.dati.romana.pagate) throw errore('P0001', 'Conto alla romana in corso: completa le quote');
+      function stato(v, nome) { return { id: v.id, tavolo_id: v.tavolo_id, nome: nome, dati: copiaDi(v.dati), totale: v.totale, coperti: v.coperti, aperto_il: v.aperto_il, preconto: !!v.preconto_il, disp: m.disp, operatore_nome: m.nome, base: v.versione }; }
+      if (!d) { t = stato(c.v, m.dest.nome); t.tavolo_id = m.dest.id; await scrivi(t, c); r = vista(D.tavoli[t.id]); r.unito = false; return copiaDi(r); }
+      if (d.dati.righe.length + c.v.dati.righe.length > 200) throw errore('P0001', 'Troppe righe per unire i due conti'); t = stato(d, m.dest.nome); t.dati.righe = d.dati.righe.concat(c.v.dati.righe); t.dati.storni = (d.dati.storni || []).concat(c.v.dati.storni || []); if (!t.dati.cli) t.dati.cli = c.v.dati.cli || null; t.totale = Math.round((Number(d.totale) + Number(c.v.totale)) * 100) / 100; t.coperti = Math.min(999, d.coperti + c.v.coperti); t.preconto = false;
+      await scrivi(t, corrente(d.id)); var f = stato(c.v, m.nomeDa); f.chiuso = true; f.dati = { righe: [] }; f.totale = 0; await scrivi(f, c); r = copiaDi(vista(D.tavoli[t.id])); r.unito = true; return r;
+    },
+    sospesi: function () { return copiaDi(D.sospesi); },
+    sospendi: async function (s) { if (!D.sospesi.some(function (x) { return x.id === s.id; })) { D.sospesi.push(s); await salva('sospesi'); } return true; },
+    riprendi: async function (m) { var n = D.sospesi.length; D.sospesi = D.sospesi.filter(function (x) { return x.id !== m.id; }); await salva('sospesi'); return D.sospesi.length < n; },
+    /* Numero dello scontrino: stessa regola del database (privato.numera) */
+    numera: async function (m) {
+      if (fatti[m.k]) return fatti[m.k]; var N = numeri();
+      var p = /^(\d{2})[\/-](\d{2})[\/-](\d{4}) (?:n\. |\d{2}:\d{2} )(?:(\d{4})-)?(\d{4})( \(contato\))?$/.exec(m.rif || '');
+      if (m.libera) { if (p && p[6] && Number(p[4]) === N.z && Number(p[5]) === N.doc) { N.doc--; await salva('num'); } return ''; }
+      if (p && p[4]) { if (Number(p[4]) > N.z || Number(p[4]) === N.z && Number(p[5]) > (N.doc || 0)) { N.z = Number(p[4]); N.doc = Number(p[5]); await salva('num'); } return m.rif; }
+      if (!N.z || !p && N.doc === null) return m.rif || ''; var n = p ? Number(p[5]) : N.doc + 1, o = new Date(), g = p ? p[1] + '/' + p[2] + '/' + p[3] : ('0' + o.getDate()).slice(-2) + '/' + ('0' + (o.getMonth() + 1)).slice(-2) + '/' + o.getFullYear();
+      if (p && n === 1 && N.doc >= 1) { N.z++; N.doc = 0; } N.doc = Math.max(N.doc || 0, n); await salva('num'); return (fatti[m.k] = g + ' n. ' + ('000' + N.z).slice(-4) + '-' + ('000' + n).slice(-4) + (p ? '' : ' (contato)'));
+    },
+    /* Appena si ritrovano, ognuno porta quello che sa di piu' recente */
+    porta: async function (m) {
+      if (!D.sala) { D.sala = { sale: m.sale, tavoli: m.tavoli, conti: [], t: 0 }; } m.via.forEach(function (id) { var c = corrente(id); if (c && !c.e && !c.vl) D.sala.conti = D.sala.conti.filter(function (k) { return k.id !== id; }); });
+      m.conti.forEach(function (k) { var c = corrente(k.id); if (k.vl || !k.versione) return; if (c) { if (!c.e && k.versione > c.base) notaTavolo(k); } else if (!via[k.id] && !occupante(k.tavolo_id) && new Date(k.aperto_il).getTime() > (D.sala.t || 0) - 60000) D.sala.conti.push(k); }); tieni('sala', D.sala); var N = numeri(); if (m.num && (m.num.z > N.z || m.num.z === N.z && m.num.doc > N.doc)) { N.z = m.num.z; N.doc = m.num.doc; await salva('num'); } return true;
+    },
+    /* Un dispositivo che era rimasto da solo consegna i suoi tavoli */
+    rientra: async function (m) {
+      var t = m.t, c = corrente(t.id), altro = occupante(t.tavolo_id, t.id), va = !c ? !altro : !c.chiuso && !(altro && !t.chiuso) && (t.daCapo === Lan.mio && t.vlCapo === c.vl || t.vlCapo === undefined && !c.vl && (t.base || 0) >= c.base || !!c.e && t.firme.indexOf(c.e.salvataggio) >= 0);
+      if (c && c.chiuso && t.chiuso) return { esito: 'chiuso' }; if (va) return { esito: t.chiuso ? 'chiuso' : 'ok', vl: await scrivi(t, c) };
+      if (t.chiuso) return { esito: 'chiuso', messaggio: 'Il tavolo ' + t.nome + ' risulta chiuso qui, ma un altro dispositivo lo ha cambiato mentre eri isolato: controllalo in Sala' };
+      if (t.dati.righe.length) await OPERE.sospendi(sospesoDi(t)); return { esito: 'sospeso', messaggio: 'Il tavolo ' + t.nome + ' è stato usato anche da un altro dispositivo mentre eri isolato: il tuo conto è tra i Sospesi' };
+    }
+  };
+  function numeri() { if (!D.num) { var i = D.cat ? D.cat.r[0] : {}; D.num = { z: i.fiscale_z || 0, doc: i.fiscale_doc === undefined ? null : i.fiscale_doc }; } return D.num; }
+  /* Con la rete: ultimo scontrino uscito da qualsiasi dispositivo, per ripartire dal numero giusto se cade */
+  async function leggiNumeri() { if (giu || !D.cat) return; try { var n = await ok(sb.from('impostazioni').select('fiscale_z,fiscale_doc').eq('id', 1).single()); D.cat.r[0].fiscale_z = n.fiscale_z; D.cat.r[0].fiscale_doc = n.fiscale_doc; tieni('cat', D.cat); } catch (e) { /* al prossimo giro */ } }
+  function esegui(op, m) { var p = fila.then(function () { return OPERE[op](m); }); fila = p.catch(function () { /* l'errore lo riceve chi ha chiesto */ }); return p; }
+  Lan.gestisci(async function (op, m, da) {
+    if (op === 'chi') { if (!giu) { if (app.dentro && Date.now() - viva > 3000) caduta(); return { attivo: false, rete: true, dentro: !!app.dentro }; } if (m.sveglia) torna(); return { attivo: D.capo === Lan.mio, capo: D.capo, rete: false, dentro: !!app.dentro }; }
+    if (op === 'dopo') return dopo[m.id] || null; if (!OPERE[op]) throw errore('NO', 'Aggiorna il sito su questo dispositivo');
+    if (!giu) throw errore('RETE', 'Il dispositivo di riferimento ha già Internet'); if (D.capo !== Lan.mio) throw errore('CAPO', 'Il riferimento è un altro'); return esegui(op, m);
+  });
+  /* Una sola porta per tutte le operazioni sui tavoli senza Internet */
+  async function chiedi1(op, m) {
+    if (!D.capo && Lan.attiva()) await eleggi(); if (!legato() || solo) return esegui(op, m); var capo = D.capo;
+    for (var g = 0; g < 2; g++) try { return await Lan.manda(capo, op, m, 5000); } catch (e) {
+      if (e.codice === 'RETE') { if (inCorso || await torna()) { var t = new Error('Rete appena tornata: ripeti l’operazione (network)'); t.tornata = true; throw t; } break; }
+      if (e.codice === 'CAPO') break; if (e.codice && e.codice !== 'NO') throw errore(e.codice, e.message);
+    }
+    solo = true; mostra(); return esegui(op, m);
+  }
+  async function interroga(m) { return (await Promise.all(Lan.altri().map(async function (d) { try { return { id: d.id, r: await Lan.manda(d.id, 'chi', m || {}, 2500) }; } catch (e) { return null; } }))).filter(function (x) { return x && x.r.dentro; }).sort(function (a, b) { return Lan.posto(a.id) - Lan.posto(b.id); }); }
+  function eleggi() {
+    if (!elezione) elezione = (async function () {
+      try { await Lan.stato(); } catch (e) { /* si prova lo stesso */ } var l = await interroga(), att = l.filter(function (x) { return x.r.attivo; })[0], c = att ? att.id : [Lan.mio].concat(l.map(function (x) { return x.id; })).sort(function (a, b) { return Lan.posto(a) - Lan.posto(b); })[0];
+      if (!giu || D.capo) return; D.capo = c; solo = c !== Lan.mio; await salva('capo').catch(function () { /* vale finche' resta aperto */ }); mostra(); if (solo) bada();
+    })().finally(function () { elezione = null; });
+    return elezione;
+  }
+  /* Ogni pochi secondi, senza Internet: il riferimento risponde? */
+  async function bada() {
+    if (!giu || !Lan.attiva() || badando) return; badando = true; giri++;
+    try {
+      if (!D.capo) return await eleggi();
+      if (D.capo === Lan.mio) { if (giri % 3 === 0) { var a = (await interroga()).filter(function (x) { return x.r.attivo && Lan.posto(x.id) < Lan.posto(Lan.mio); })[0]; if (a && giu) { D.capo = a.id; solo = true; if (D.sala) D.sala.da = null; await salva('capo'); mostra(); } } return; }
+      var capo = D.capo, r; try { r = await Lan.manda(capo, 'chi', {}, 3000); } catch (e) { if (!solo) { solo = true; mostra(); } return; }
+      if (r.rete) { torna(); return; } if (!r.attivo) { if (r.capo && r.capo !== capo) { D.capo = r.capo; solo = r.capo !== Lan.mio; await salva('capo'); mostra(); } return; }
+      if (solo) { await rientra(capo); } if (!solo && (giri % 2 === 0 || !D.sala || D.sala.da !== capo)) await aggiornaSala();
+    } catch (e) { console.warn(e.message); } finally { badando = false; }
+  }
+  async function aggiornaSala() { var s = await chiedi1('sala', {}); s.conti.forEach(function (k) { if (k.eta !== undefined) k.visto_il = new Date(Date.now() - k.eta).toISOString(); }); if (legato() && !solo) { s.da = D.capo; tieni('sala', s); } return s; }
+  var rientro = null;
+  function rientra(capo) { if (!rientro) rientro = rientra1(capo).finally(function () { rientro = null; }); return rientro; }
+  async function rientra1(capo) {
+    if (app.salva) await app.salva(); var ora = Date.now(); if (D.sala && D.sala.da !== capo) await Lan.manda(capo, 'porta', { sale: D.sala.sale, tavoli: D.sala.tavoli, conti: D.sala.conti, num: numeri(), via: Object.keys(via).filter(function (id) { return ora - via[id] < 180000; }) }, 6000);
+    while (true) {
+      if (app.salva) await app.salva(); var k = Object.keys(D.tavoli).sort(function (a, b) { return (D.tavoli[b].chiuso ? 1 : 0) - (D.tavoli[a].chiuso ? 1 : 0); }); if (!k.length) break; var t = D.tavoli[k[0]], r = await Lan.manda(capo, 'rientra', { t: t }, 6000), adesso = D.tavoli[k[0]];
+      if (r.messaggio) avviso(r.messaggio + '.', 'errore'); if (r.esito === 'ok' && adesso !== t) { adesso.vlCapo = r.vl; adesso.daCapo = capo; continue; }
+      delete D.tavoli[k[0]]; notaTavolo(r.esito === 'ok' ? { id: t.id, tavolo_id: t.tavolo_id, versione: t.base, vl: r.vl, dati: t.dati, totale: t.totale, coperti: t.coperti, aperto_il: t.aperto_il } : { id: t.id, chiuso: true }); await salva('tavoli'); if (app.tavolo) app.tavolo(t.id, r.esito === 'ok' ? { vl: r.vl } : null, t.chiuso);
+    }
+    while (D.sospesi.length) { await Lan.manda(capo, 'sospendi', D.sospesi[0], 6000); D.sospesi.shift(); await salva('sospesi'); }
+    solo = false; mostra(); if (app.legata) app.legata();
+  }
 
   /* ---- PIN: chi e' gia' entrato una volta con la rete puo' entrare anche senza. Si conserva solo un'impronta, non il PIN */
   function esa(b) { return Array.prototype.map.call(new Uint8Array(b), function (x) { return ('0' + x.toString(16)).slice(-2); }).join(''); }
@@ -150,8 +268,8 @@ var Rete = (function () {
     pronta: function () { return pronta; }, giu: function () { return giu; }, prova: prova, caduta: caduta, stacca: stacca, possibile: possibile, viva: function () { viva = Date.now(); }, collega: function (a) { for (var k in a) app[k] = a[k]; mostra(); },
     controlla: async function () { if (!giu && Date.now() - viva > 4000) await caduta(); return !giu; }, torna: torna, dettagli: dettagli, mostra: mostra, daInviare: daInviare,
     tieni: tieni, preso: function (k) { return D[k]; }, calcola: calcola, lavoro: lavoro, aggiungi: aggiungi, trova: trova, attendi: attendi, esito: esito, conti: function () { return D.coda.slice().reverse(); }, segna: function () { return salva('coda'); },
-    sala: sala, tavolo: tavolo, notaTavolo: notaTavolo, contoDi: function (id) { var s = sala(); return s && s.conti.filter(function (k) { return k.tavolo_id === id; })[0]; }, baseDi: function (id) { return D.tavoli[id]; },
-    sospesi: function () { return D.sospesi; }, sospendi: async function (s) { D.sospesi.push(s); await salva('sospesi'); }, riprendi: async function (id) { var n = D.sospesi.length; D.sospesi = D.sospesi.filter(function (x) { return x.id !== id; }); await salva('sospesi'); return D.sospesi.length < n; },
+    leggiNumeri: leggiNumeri, chiedi: chiedi1, salaOra: aggiornaSala, notaTavolo: notaTavolo, togli: async function (x) { var i = D.coda.indexOf(x); if (i >= 0) D.coda.splice(i, 1); await salva('coda'); mostra(); },
+    numera: function (rif) { return chiedi1('numera', { rif: rif || '', k: nuovoId() }); }, liberaNumero: function (rif) { return chiedi1('numera', { rif: rif || '', libera: true, k: nuovoId() }); }, pulisci: function () { if (D.capo || D.num) { D.capo = null; D.num = null; tieni('capo', null); tieni('num', null); } },
     ricordaPin: ricordaPin, entra: entra, conserva: function (id, g) { if (id && g && g !== 'nessuno') { D.gett[id] = g; tieni('gett', D.gett); } }, dimentica: function (id) { delete D.gett[id]; tieni('gett', D.gett); }
   };
 })();

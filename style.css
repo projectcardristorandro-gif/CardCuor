@@ -196,3 +196,4 @@ button.tavolo:not(.escluso):hover{filter:brightness(1.04)}#foglio button.tavolo:
 .visoreC{display:flex;justify-content:space-between;align-items:center;width:100%;border:2px solid var(--riga);border-radius:14px;background:#fff;padding:10px 15px;margin-bottom:10px;min-height:62px;transition:border-color .15s,box-shadow .15s}.visoreC b{font-size:24px;font-variant-numeric:tabular-nums}.visoreC[data-v=i] b{font-size:34px}.visoreC[aria-pressed=true]{border-color:var(--marca);box-shadow:0 0 0 4px rgba(15,76,92,.14)}
 .cResto{display:flex;justify-content:space-between;align-items:baseline;min-height:40px;padding:4px 15px;color:#125a3b;font-weight:700}.cResto b{font-size:26px}.cResto .poco{color:var(--rosso)}.chi #carica{width:auto;background:#c2571a;color:#fff}
 @media(max-width:700px){.caricoG{grid-template-columns:1fr}}
+.docN{color:var(--testo,#14262b);font-weight:700}

@@ -131,7 +131,7 @@
       if (!window.CassaBridge) throw new Error('Funziona solo dall’app Renko Card per Windows.');
       for (var k = 0; occupato && k < 400; k++) await new Promise(function (s) { setTimeout(s, 500); });
       if (occupato) throw new Error('La fiscale è occupata: riprova tra poco.'); occupato = true;
-      try { await leggiImp(); if (imp.fiscale_protocollo === 'nessuna') throw new Error('Scegli il protocollo in Admin → Impostazioni → Stampante fiscale.'); avviso('Attendi la fiscale…'); var r = await EscPos.fiscaleComando(a, imp); avviso(maiuscola(r.messaggio) + '.', r.esito === 'emesso' ? '' : 'errore'); } finally { occupato = false; }
+      try { await leggiImp(); if (imp.fiscale_protocollo === 'nessuna') throw new Error('Scegli il protocollo in Admin → Impostazioni → Stampante fiscale.'); avviso('Attendi la fiscale…'); var r = await EscPos.fiscaleComando(a, imp); avviso(maiuscola(r.messaggio) + '.', r.esito === 'emesso' ? '' : 'errore'); if (a === 'chiusura' && r.esito === 'emesso') await rpc('fiscale_chiusa'); } finally { occupato = false; }
     });
   }; });
   $('#bPausa').onclick = function () { pausa = !pausa; this.textContent = pausa ? 'Riprendi' : 'Metti in pausa'; if (pausa && !occupato) dici('attesa', 'In pausa', 'Gli scontrini restano in coda finché non riprendi.'); else giro(); };
