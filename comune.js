@@ -1,5 +1,5 @@
-/* Renko Card 1.3.1 - funzioni comuni */
-var VERSIONE = '1.3.1';
+/* Renko Card 1.4.0 - funzioni comuni */
+var VERSIONE = '1.4.0';
 var sb = null;
 function $(s, r) { return (r || document).querySelector(s); }
 function $$(s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); }
@@ -143,4 +143,26 @@ function rimborsi(c) {
 function annullaConto(c, poi) {
   finestra('Annullare il conto n. ' + c.numero + '?', rimborsi(c) + (c.fiscale === 'emesso' ? '<p class="prova ko">Lo scontrino fiscale' + (c.fiscale_rif ? ' (' + esc(c.fiscale_rif) + ')' : '') + ' è già uscito: fai anche l’annullo sul registratore.</p>' : c.fiscale === 'in_corso' || c.fiscale === 'incerto' ? '<p class="prova ko">Prima controlla se lo scontrino fiscale è uscito.</p>' : '') + campo('Motivo', 'motivo', '', 'maxlength="200"'), [{ t: 'Indietro' }, { t: 'Annulla conto', c: 'rosso', f: async function (v) {
     var m = val(v, 'motivo').trim(); if (!m) { avviso('Scrivi il motivo dell’annullo.', 'errore'); return false; } await rpc('admin_annulla_conto', { p_conto: c.id, p_motivo: m }); avviso('Conto annullato'); if (poi) poi(); } }]);
+}
+
+/* Scontrino delle ricariche PayPal: stesso stato e stessi pulsanti in Admin e nello spooler */
+function statoScontrino(r) {
+  var n = { no: 'Non previsto', da_stampare: r.scontrino_msg ? 'Riprovo' : 'In coda', in_stampa: 'In stampa', stampato: r.scontrino_msg === 'Prova non fiscale stampata' ? 'Prova stampata' : 'Emesso', da_verificare: 'Da verificare' }[r.scontrino], c = { no: '', da_stampare: r.scontrino_msg ? 'errore' : 'in_attesa', in_stampa: 'in_attesa', stampato: 'pagata', da_verificare: 'errore' }[r.scontrino];
+  var t = [r.scontrino_rif, r.scontrino_msg === 'Prova non fiscale stampata' ? '' : r.scontrino_msg].filter(Boolean).join(' · ');
+  return r.stato === 'pagata' ? et(c, n) + (t ? '<br><small>' + esc(t) + '</small>' : '') : '—';
+}
+function azioniScontrino(r, io) {
+  var b = [], puoi = function (x) { return io.ruolo === 'admin' || (io.permessi || []).indexOf(x) >= 0; }; if (r.stato !== 'pagata') return '';
+  if (r.scontrino === 'no' && io.ruolo === 'admin') b.push(['emetti', 'Emetti scontrino']);
+  if (r.scontrino === 'da_stampare' && r.scontrino_msg) b.push(['subito', 'Riprova ora']);
+  if (r.scontrino === 'da_stampare' && io.ruolo === 'admin') b.push(['togli', 'Non emettere']);
+  if (r.scontrino === 'da_verificare') b.push(['uscito', 'È uscito'], ['non_uscito', 'Non è uscito']);
+  if (r.scontrino === 'stampato' && /^Inviato senza conferma/.test(r.scontrino_msg) && puoi('annulla')) b.push(['non_uscito', 'Non è uscito']);
+  return b.map(function (x) { return '<button class="btn piccolo chiaro" data-az="' + x[0] + '" data-id="' + r.id + '">' + x[1] + '</button>'; }).join(' ');
+}
+async function scontrinoAzione(b, poi) {
+  var a = b.dataset.az;
+  if (a === 'non_uscito' && !await chiedi('Lo scontrino non è uscito?', 'Controlla bene la carta e il giornale della fiscale: dopo la conferma viene emesso di nuovo.', 'Non è uscito', true)) return;
+  if (a === 'togli' && !await chiedi('Non emettere lo scontrino?', 'La ricarica resta valida, ma lo scontrino esce dalla coda.', 'Non emettere', true)) return;
+  await conBlocco(b, async function () { await rpc('ricarica_scontrino_azione', { p_ric: b.dataset.id, p_azione: a }); }); await poi();
 }

@@ -1,0 +1,103 @@
+/* Spooler fiscale: resta in ascolto e stampa lo scontrino delle ricariche PayPal. Gira nell'app Windows. */
+(function () {
+  var imp = {}, io = { permessi: [] }, pronto = false, occupato = false, pausa = false, lista = [], ultimo = '', letta = 0, fuori = 0;
+  var K_PRESA = 'renko_spooler_presa', K_CORSO = 'renko_spooler_in_corso', K_ESITI = 'renko_spooler_esiti';
+  window.__spoolerGiro = battito;                               // anche prima dell'accesso l'app sa che la pagina e' viva
+  if (!avvia()) return;
+  window.__spoolerGiro = giro; setInterval(giro, 5000);        // l'app Windows chiama anche lei: a finestra nascosta i timer del browser rallentano
+  entra();
+
+  async function entra() {
+    try {
+      var s = (await sb.auth.getSession()).data.session;
+      if (!s) { $('#app').hidden = true; dici('errore', 'Accesso da fare', 'Entra con un account della cassa.'); return moduloAccesso($('#accesso'), 'Spooler fiscale', false, entra); }
+      var r = await rpc('mio_profilo'); if (!r) { await sb.auth.signOut(); entra(); return avviso('Account non abilitato alla cassa.', 'errore'); }
+      io = r; await leggiImp(); $('#accesso').innerHTML = ''; $('#app').hidden = false;
+      $('#bPc').hidden = !(window.CassaBridge && window.CassaBridge.impostazioni); $('[data-f=chiusura]').hidden = io.permessi.indexOf('chiusura') < 0; $('[data-f=sblocca]').hidden = io.permessi.indexOf('annulla') < 0;
+      pronto = true; elenco(); giro();
+    } catch (e) { dici('errore', 'Collegamento assente', traduci(e)); setTimeout(entra, 10000); }
+  }
+  async function leggiImp() { imp = await ok(sb.from('impostazioni').select('*').eq('id', 1).single()); applicaColore(imp.colore); $('#negozio').textContent = imp.nome_negozio + ' · Spooler fiscale'; }
+
+  /* Stato grande in pagina e, nell'app, sull'icona vicino all'orologio */
+  function dici(livello, titolo, testo) {
+    var s = livello + titolo + testo; $('#stato').className = 'statoSpooler ' + livello; $('#sTit').textContent = titolo; $('#sTxt').textContent = testo || '';
+    if (window.CassaBridge && window.CassaBridge.spooler) window.CassaBridge.spooler(livello, titolo, testo || '', s !== ultimo); ultimo = s;
+  }
+  function battito() { if (window.CassaBridge && window.CassaBridge.spooler) window.CassaBridge.spooler('', '', '', false); }
+  function memoria(k) { try { return JSON.parse(leggiLocale(k) || 'null'); } catch (e) { return null; } }
+  function tempo(p, ms) { return Promise.race([p, new Promise(function (_, no) { setTimeout(function () { no(new Error('timeout')); }, ms); })]); }
+
+  /* Un esito non si perde: resta scritto sul PC finche' il database non lo ha registrato */
+  function aggiungiEsito(id, presa, r) { var l = memoria(K_ESITI) || []; l.push({ p_ric: id, p_presa: presa, p_esito: r.esito, p_rif: r.rif || '', p_msg: r.messaggio || '' }); salvaLocale(K_ESITI, JSON.stringify(l)); togliLocale(K_CORSO); togliLocale(K_PRESA); }
+  async function inviaEsiti() {
+    var l = memoria(K_ESITI) || [];
+    while (l.length) { try { await tempo(rpc('spooler_esito', l[0]), 20000); } catch (e) { if (isRete(e) || !e.code || e.code === '42501') throw e; } l.shift(); letta = 0; salvaLocale(K_ESITI, JSON.stringify(l)); }
+  }
+
+  async function giro() {
+    battito(); if (!pronto || occupato) return; occupato = true; var ancora = false, aRiposo = false;
+    try {
+      var c = memoria(K_CORSO);                                  // il programma si e' chiuso mentre stampava: decide l'operatore
+      if (c) aggiungiEsito(c.id, c.presa, { esito: 'incerto', messaggio: 'Il programma si è chiuso durante la stampa: guarda se lo scontrino è uscito' });
+      await inviaEsiti();
+      if (pausa) dici('attesa', 'In pausa', 'Gli scontrini restano in coda finché non riprendi.');
+      else if (!window.CassaBridge || !window.CassaBridge.fiscale) dici('errore', 'Solo consultazione', 'Gli scontrini escono dall’app Renko Card per Windows in modalità Spooler Fiscale.');
+      else {
+        var presa = memoria(K_PRESA); if (!presa) { presa = nuovoId(); salvaLocale(K_PRESA, JSON.stringify(presa)); }
+        var r = await tempo(rpc('spooler_prendi', { p_presa: presa }), 20000);
+        if (!r.attivo) dici('attesa', 'Disattivato in Admin', 'Attiva lo scontrino delle ricariche in Impostazioni → Scontrino delle ricariche PayPal.');
+        else if (r.lavoro) { await stampa(r, presa); ancora = true; }
+        else if (r.errore) dici('errore', 'Manca un’impostazione', r.errore + '.');
+        else if (r.attendi) dici('ok', 'In ascolto', 'La cassa sta usando la fiscale: aspetto che finisca.');
+        else { aRiposo = true; riposo(); }
+      }
+      fuori = 0;
+    } catch (e) { fuori++; if (fuori > 1) dici('errore', 'Collegamento assente', traduci(e) + ' Riprovo da solo.'); }
+    finally { occupato = false; }
+    if (ancora || Date.now() - letta > 20000) { await elenco(); if (aRiposo && !occupato) riposo(); }
+    if (ancora) setTimeout(giro, 300);
+  }
+  function riposo() {
+    var v = lista.filter(function (x) { return x.scontrino === 'da_verificare'; }).length, e = lista.filter(function (x) { return x.scontrino === 'da_stampare' && x.scontrino_msg; })[0];
+    if (v) dici('errore', v === 1 ? 'Uno scontrino da verificare' : v + ' scontrini da verificare', 'Guarda sulla fiscale se è uscito e conferma nell’elenco.');
+    else if (e) dici('errore', 'La fiscale non stampa', maiuscola(e.scontrino_msg) + '. Riprovo da solo.');
+    else dici('ok', 'In ascolto', 'Lo scontrino esce da solo quando arriva un pagamento PayPal.');
+  }
+  function maiuscola(t) { t = String(t).replace(/\.$/, ''); return t.charAt(0).toUpperCase() + t.slice(1); }
+  async function stampa(r, presa) {
+    dici('lavoro', 'Stampa in corso', r.cliente + ', badge ' + r.codice + ', ' + eur(r.importo));
+    salvaLocale(K_CORSO, JSON.stringify({ id: r.id, presa: presa }));
+    var e = await EscPos.fiscale(r.lavoro);
+    if (r.prova && e.esito === 'emesso') e.messaggio = 'Prova non fiscale stampata';
+    aggiungiEsito(r.id, presa, e); await inviaEsiti();
+  }
+
+  async function elenco() {
+    letta = Date.now();
+    try { lista = await tempo(ok(sb.from('ricariche_paypal').select('*,clienti(nome,cognome,codice)').eq('stato', 'pagata').order('pagata_il', { ascending: false }).limit(60)), 20000); } catch (e) { return; }
+    var oggi = giorno(new Date()), di = lista.filter(function (x) { return giorno(new Date(x.pagata_il)) === oggi; }), n = function (l, s) { return l.filter(function (x) { return x.scontrino === s; }).length; };
+    $('#nCoda').textContent = n(lista, 'da_stampare') + n(lista, 'in_stampa'); $('#nVer').textContent = n(lista, 'da_verificare'); $('#nOggi').textContent = lista.filter(function (x) { return x.scontrino === 'stampato' && x.scontrino_il && giorno(new Date(x.scontrino_il)) === oggi; }).length;
+    $('#nTot').textContent = eur(di.reduce(function (t, x) { return t + Number(x.importo); }, 0));
+    $('#lista').innerHTML = tabella(['Pagata il', 'Cliente', '>Importo', 'Scontrino', ''], lista.map(function (r) {
+      return '<tr><td>' + dataOra(r.pagata_il) + '</td><td>' + esc(nomeCli(r.clienti)) + '<br><small>Badge ' + esc(r.clienti.codice) + '</small></td><td class="num">' + eur(r.importo) + '</td><td>' + statoScontrino(r) + '</td><td class="num">' + azioniScontrino(r, io) + '</td></tr>';
+    }), 'Ancora nessuna ricarica PayPal.');
+  }
+  $('#lista').onclick = function (e) { var b = e.target.closest('[data-az]'); if (b) scontrinoAzione(b, async function () { await elenco(); riposo(); giro(); }); };
+
+  /* Comandi a mano: passano dalla stessa fila, mai insieme a uno scontrino */
+  $$('[data-f]').forEach(function (b) { b.onclick = async function () {
+    var a = b.dataset.f;
+    if (a === 'chiusura' && !await chiedi('Fare la chiusura fiscale?', 'Azzera la giornata sul registratore e trasmette i corrispettivi. Riguarda tutti gli scontrini fatti su questa fiscale e non si può annullare.', 'Esegui chiusura fiscale', true)) return;
+    if (a === 'sblocca' && !await chiedi('Sbloccare la fiscale?', 'Se c’è uno scontrino aperto non ancora pagato, viene annullato.', 'Sblocca', true)) return;
+    conBlocco(b, async function () {
+      if (!window.CassaBridge) throw new Error('Funziona solo dall’app Renko Card per Windows.');
+      for (var k = 0; occupato && k < 400; k++) await new Promise(function (s) { setTimeout(s, 500); });
+      if (occupato) throw new Error('La fiscale è occupata: riprova tra poco.'); occupato = true;
+      try { await leggiImp(); if (imp.fiscale_protocollo === 'nessuna') throw new Error('Scegli il protocollo in Admin → Impostazioni → Stampante fiscale.'); avviso('Attendi la fiscale…'); var r = await EscPos.fiscaleComando(a, imp); avviso(maiuscola(r.messaggio) + '.', r.esito === 'emesso' ? '' : 'errore'); } finally { occupato = false; }
+    });
+  }; });
+  $('#bPausa').onclick = function () { pausa = !pausa; this.textContent = pausa ? 'Riprendi' : 'Metti in pausa'; if (pausa && !occupato) dici('attesa', 'In pausa', 'Gli scontrini restano in coda finché non riprendi.'); else giro(); };
+  $('#bPc').onclick = function () { window.CassaBridge.impostazioni(); };
+  $('#bEsci').onclick = async function () { if (occupato) return avviso('Aspetta la fine della stampa.', 'errore'); if (!await chiedi('Cambiare account?', 'Finché nessuno entra, gli scontrini non escono.', 'Esci')) return; pronto = false; await sb.auth.signOut(); entra(); };
+})();

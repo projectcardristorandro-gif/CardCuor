@@ -104,3 +104,8 @@ pre.ricevuta{font:13px/1.35 monospace;background:#f5f7f7;padding:14px;overflow:a
 @media(max-width:900px){.cassa #app{grid-template-columns:104px 1fr 290px}.cat button{font-size:14px}.prod{grid-template-columns:repeat(auto-fill,minmax(108px,1fr))}}
 @media(max-width:640px){html.cassa,.cassa body{height:auto;overflow:auto}.cassa #app{display:block}.cat{display:flex}.cat button{width:auto;min-width:110px;margin:0 8px 0 0}.prod{max-height:46vh}.cassa .barra{min-height:54px}}
 @media print{body>*:not(.velo){display:none!important}.velo{position:static;background:none;padding:0}.finestra{padding:0;max-height:none}.finestra h2,.azioni,.finestra .corpo>*:not(pre){display:none}pre.ricevuta{max-height:none;background:none}}
+
+/* ---- spooler ---- */
+.statoSpooler{display:flex;align-items:center;justify-content:space-between;border-radius:var(--r);padding:24px;margin-bottom:16px;color:#fff;background:#566a70}
+.statoSpooler h1{margin:0 0 4px;font-size:30px}.statoSpooler p{margin:0;font-size:17px}.statoSpooler .btn{flex:none;margin-left:16px}
+.statoSpooler.ok{background:var(--verde)}.statoSpooler.errore{background:var(--rosso)}.statoSpooler.lavoro{background:#1f5f94}
