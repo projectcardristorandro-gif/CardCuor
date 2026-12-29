@@ -11,8 +11,12 @@ var Sala = (function () {
     try { await carica(); } catch (e) { S().innerHTML = '<div class="scheda accesso"><h2>Sala non disponibile</h2><p>' + esc(traduci(e)) + '</p><button class="btn">Riprova</button> <button class="btn chiaro">Vai al banco</button></div>'; $$('.btn', S())[0].onclick = mostra; $$('.btn', S())[1].onclick = chiudi; }
   }
   function chiudi() { S().hidden = true; modifica = false; scelta = null; sel = null; }
+  /* Legge la sala e ne tiene una copia, che serve se cade la rete */
+  async function chiediSala() { var r = await Promise.all([tutti('sale'), tutti('tavoli'), ok(sb.from('tavoli_conti').select('id,tavolo_id,versione,coperti,totale,aperto_il,preconto_il,dispositivo,dispositivo_nome,visto_il,dati'))]); if (!Rete.giu()) Rete.tieni('sala', { sale: r[0], tavoli: r[1], conti: r[2] }); return r; }
+  function fotografa() { chiediSala().catch(function () { /* al prossimo giro */ }); }
   async function carica() {
-    var g = ++giro, r = await Promise.all([tutti('sale'), tutti('tavoli'), ok(sb.from('tavoli_conti').select('id,tavolo_id,coperti,totale,aperto_il,preconto_il,dispositivo,dispositivo_nome,visto_il,dati'))]); if (g !== giro) return;
+    var g = ++giro, r; if (!Rete.giu()) try { r = await chiediSala(); } catch (e) { if (!isRete(e) || !await Rete.caduta()) throw e; }
+    if (Rete.giu()) { var q = Rete.sala(); if (!q) throw new Error('La sala non è ancora stata scaricata su questo dispositivo: serve la rete almeno una volta'); r = [q.sale, q.tavoli, q.conti]; } if (g !== giro) return;
     sale = r[0]; tavoli = r[1]; conti = r[2]; esiste = tavoli.length > 0; if (!sale.some(function (x) { return x.id === salaId; })) salaId = sale.length ? sale[0].id : null; disegna();
   }
   setInterval(async function () { if (!aperta() || modifica || document.hidden || $('.velo')) return; try { await carica(); } catch (e) { /* al prossimo giro */ } }, 5000);
@@ -21,7 +25,7 @@ var Sala = (function () {
   function veri(l) { return l.filter(function (t) { return t.forma !== 'arredo'; }); }
 
   function disegna() {
-    var puo = Cassa.puo('archivi', false), l = qui(), occ = conti.length, tot = conti.reduce(function (t, c) { return t + Number(c.totale); }, 0), cop = conti.reduce(function (t, c) { return t + c.coperti; }, 0);
+    var puo = Cassa.puo('archivi', false) && !Rete.giu(), l = qui(), occ = conti.length, tot = conti.reduce(function (t, c) { return t + Number(c.totale); }, 0), cop = conti.reduce(function (t, c) { return t + c.coperti; }, 0);
     if (!sale.length) { S().innerHTML = '<div class="scheda accesso"><h2>Crea la prima sala</h2><p>' + (puo ? 'Dai un nome alla sala, per esempio “Interna” o “Dehors”. Poi metti i tavoli al loro posto.' : 'Non ci sono ancora sale. Le crea chi può modificare gli archivi.') + '</p>' + (puo ? '<button class="btn" id="sNuova">Crea sala</button> ' : '') + '<button class="btn chiaro" id="sBanco">Vai al banco</button></div>'; if (puo) $('#sNuova').onclick = nuovaSala; $('#sBanco').onclick = chiudi; return; }
     var porta = Cassa.contoAperto();
     S().innerHTML = '<div class="salaTesta"><div class="sezioni" role="tablist">' + sale.map(function (x) { var n = veri(tavoli).filter(function (t) { return t.sala_id === x.id && contoDi(t); }).length; return '<button role="tab" data-s="' + x.id + '" aria-selected="' + (x.id === salaId) + '">' + esc(x.nome) + (n && !modifica ? '<i>' + n + '</i>' : '') + '</button>'; }).join('') + (modifica ? '<button data-piu="1">+ Sala</button>' : '') + '</div>' +
@@ -103,5 +107,5 @@ var Sala = (function () {
     function lascia() { document.removeEventListener('pointermove', muovi); document.removeEventListener('pointerup', lascia); document.removeEventListener('pointercancel', lascia); el.classList.remove('preso'); if (mosso) scrivi(t, { x: t.x, y: t.y, l: t.l, a: t.a }); }
     document.addEventListener('pointermove', muovi); document.addEventListener('pointerup', lascia); document.addEventListener('pointercancel', lascia);
   }
-  return { apri: apri, chiudi: chiudi, scegli: scegli, ci: ci, aperta: aperta };
+  return { fotografa: fotografa, apri: apri, chiudi: chiudi, scegli: scegli, ci: ci, aperta: aperta };
 })();

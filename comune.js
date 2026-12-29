@@ -1,5 +1,5 @@
-/* Renko Card 1.7.0 - funzioni comuni */
-var VERSIONE = '1.7.0';
+/* Renko Card 1.8.0 - funzioni comuni */
+var VERSIONE = '1.8.0';
 var sb = null;
 function $(s, r) { return (r || document).querySelector(s); }
 function $$(s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); }
@@ -25,6 +25,7 @@ function togliLocale(k) { try { localStorage.removeItem(k); } catch (e) { /* nie
 
 function traduci(e) {
   var m = (e && (e.message || e.error_description)) || String(e);
+  if (/^Senza rete/.test(m)) return m.replace(' (network)', '');
   if (/Failed to fetch|NetworkError|Load failed|network/i.test(m)) return 'Connessione assente. Controlla la rete e riprova.';
   if (/Invalid login credentials/i.test(m)) return 'Email o password non corretta.';
   if (/Email not confirmed/i.test(m)) return 'Conferma prima la tua email: apri il link che ti abbiamo mandato.';
@@ -34,11 +35,16 @@ function traduci(e) {
   if (/Error sending/i.test(m)) return 'Invio della mail non riuscito. Avvisa il negozio.';
   if (/foreign key/i.test(m)) return 'Non si può eliminare: è ancora in uso.';
   if (/statement timeout/i.test(m)) return 'Il servizio ha impiegato troppo tempo. Riprova.';
-  return m;
+  return accenti(m);
 }
+/* Nel database i messaggi sono scritti con l'apostrofo */
+function accenti(m) { return String(m).replace(/\b([Ee])'(?=\s)/g, function (x, e) { return e === 'E' ? 'È' : 'è'; }).replace(/\bpuo'/g, 'può').replace(/\bgia'/g, 'già').replace(/\bpiu'/g, 'più').replace(/\bc''?e'/g, 'c’è'); }
 function isRete(e) { return /Failed to fetch|NetworkError|Load failed|network|timeout|abort/i.test((e && e.message) || ''); }
-async function rpc(nome, par) { var r = await sb.rpc(nome, par || {}); if (r.error) throw r.error; return r.data; }
-async function ok(q) { var r = await q; if (r.error) throw r.error; return r.data; }
+/* In cassa, senza rete non si aspetta: la richiesta fallisce subito e decide chi l'ha fatta */
+function reteEsito(r) { if (window.Rete) { if (!r.error) Rete.viva(); else if (isRete(r.error)) Rete.caduta(); } if (r.error) throw r.error; return r.data; }
+function senzaRete() { if (window.Rete && Rete.giu()) throw new Error('Senza rete questa funzione non si può usare: torna da sola con la connessione (network)'); }
+async function rpc(nome, par) { senzaRete(); return reteEsito(await sb.rpc(nome, par || {})); }
+async function ok(q) { senzaRete(); return reteEsito(await q); }
 
 function avviso(testo, tipo) {
   var a = $('#avviso'); if (!a) { a = document.createElement('div'); a.id = 'avviso'; a.setAttribute('role', 'status'); document.body.appendChild(a); }
@@ -105,7 +111,7 @@ function finestraCollegamento() {
 function avvia(opzioni, conOperatore) {
   opzioni = opzioni || {};
   /* Con ogni richiesta parte il gettone dell'operatore: i permessi li decide il database */
-  if (conOperatore) opzioni.global = { fetch: function (u, o) { var g = leggiLocale('renko_operatore'); if (g && String(u && u.url || u).indexOf('/rest/v1/') >= 0) { var h = new Headers(o && o.headers || {}), n = {}; for (var k in o) n[k] = o[k]; h.set('x-operatore', g); n.headers = h; o = n; } return fetch(u, o); } };
+  if (conOperatore) opzioni.global = { fetch: function (u, o) { var g = leggiLocale('renko_operatore'); if (g && String(u && u.url || u).indexOf('/rest/v1/') >= 0) { var h = new Headers(o && o.headers || {}), n = {}; for (var k in o) n[k] = o[k]; h.set('x-operatore', g); n.headers = h; o = n; } if (window.Rete && !(o && o.signal) && window.AbortController) { var a = new AbortController(), t = setTimeout(function () { a.abort(); }, 25000), m = {}; for (var j in o) m[j] = o[j]; m.signal = a.signal; return fetch(u, m).finally(function () { clearTimeout(t); }); } return fetch(u, o); } };
   var c = collegamentoAttuale();
   $$('[data-collega]').forEach(function (b) { b.onclick = finestraCollegamento; });
   $$('[data-versione]').forEach(function (b) { b.textContent = 'v' + VERSIONE; });
@@ -149,8 +155,41 @@ function rimborsi(c) {
 }
 /* Annullo di un conto, usato da admin e cassa */
 function annullaConto(c, poi) {
-  finestra('Annullare il conto n. ' + c.numero + '?', rimborsi(c) + (c.fiscale === 'emesso' ? '<p class="prova ko">Lo scontrino fiscale' + (c.fiscale_rif ? ' (' + esc(c.fiscale_rif) + ')' : '') + ' è già uscito: fai anche l’annullo sul registratore.</p>' : c.fiscale === 'in_corso' || c.fiscale === 'incerto' ? '<p class="prova ko">Prima controlla se lo scontrino fiscale è uscito.</p>' : '') + campo('Motivo', 'motivo', '', 'maxlength="200"'), [{ t: 'Indietro' }, { t: 'Annulla conto', c: 'rosso', f: async function (v) {
-    var m = val(v, 'motivo').trim(); if (!m) { avviso('Scrivi il motivo dell’annullo.', 'errore'); return false; } await rpc('admin_annulla_conto', { p_conto: c.id, p_motivo: m }); avviso('Conto annullato'); if (poi) poi(); } }]);
+  finestra('Annullare il conto n. ' + c.numero + '?', rimborsi(c) + (c.fiscale === 'emesso' ? '<p class="prova ko">Lo scontrino fiscale' + (c.fiscale_rif ? ' (' + esc(c.fiscale_rif) + ')' : '') + ' è già uscito: dopo la conferma viene stampato il documento commerciale di annullo.</p>' : c.fiscale === 'in_corso' || c.fiscale === 'incerto' ? '<p class="prova ko">Prima controlla se lo scontrino fiscale è uscito.</p>' : '') + campo('Motivo', 'motivo', '', 'maxlength="200"'), [{ t: 'Indietro' }, { t: 'Annulla conto', c: 'rosso', f: async function (v) {
+    var m = val(v, 'motivo').trim(); if (!m) { avviso('Scrivi il motivo dell’annullo.', 'errore'); return false; } await rpc('admin_annulla_conto', { p_conto: c.id, p_motivo: m }); avviso('Conto annullato'); if (poi) poi(); if (c.fiscale === 'emesso') { var x = await rpc('staff_conto', { p_conto: c.id }); setTimeout(function () { finestraAnnullo(x, poi); }, 0); } } }]);
+}
+
+/* Annullo di una ricarica in contanti: il credito esce dalla card, i soldi si restituiscono a mano */
+function annullaRicarica(c, poi) {
+  finestra('Annullare la ricarica di ' + eur(c.importo) + '?', '<p><b>' + esc(c.cliente) + '</b>, badge ' + esc(c.codice) + '<br>Saldo attuale <b>' + eur(c.saldo) + '</b>, dopo l’annullo <b>' + eur(Number(c.saldo) - Number(c.importo)) + '</b></p><p class="prova">Restituisci tu ' + eur(c.importo) + ' in contanti.' + (c.fiscale === 'emesso' ? ' Dopo la conferma viene stampato il documento commerciale di annullo.' : '') + '</p>' + campo('Motivo', 'motivo', '', 'maxlength="200"'), [{ t: 'Indietro' }, { t: 'Annulla ricarica', c: 'rosso', f: async function (v) {
+    var m = val(v, 'motivo').trim(); if (!m) { avviso('Scrivi il motivo dell’annullo.', 'errore'); return false; } var x = await rpc('ricarica_annulla', { p_id: c.id, p_motivo: m }); avviso('Ricarica annullata'); if (poi) poi(x); if (c.fiscale === 'emesso') setTimeout(function () { finestraAnnullo(x, poi); }, 0); } }]);
+}
+/* Documento commerciale di annullo: stesso percorso per conti e ricariche. Lo stato sta nel cloud, quindi non esce due volte */
+function annulloDaFare(c) { return (c.stato === 'annullato' || c.stato === 'annullata') && c.fiscale === 'emesso' && c.annullo_fiscale !== 'emesso'; }
+function finestraAnnullo(c, poi) {
+  var app = window.CassaBridge && window.CassaBridge.fiscale, v = finestra('Annullo fiscale, ' + (c.ricarica ? 'ricarica di ' + c.cliente : 'conto n. ' + c.numero), '<div id="anF"></div>', [{ t: 'Chiudi' }]), auto = c.annullo_fiscale === 'da_emettere';
+  function completo(d) { return d && d.z && d.numero && d.data; }
+  async function esito(r) {
+    var p = { p_id: c.id, p_ricarica: !!c.ricarica, p_esito: r.esito, p_rif: r.rif || '', p_msg: r.messaggio || '' };
+    try { c.annullo_fiscale = await rpc('annullo_esito', p); } catch (e) { if (e.code && !isRete(e)) throw e; var l = []; try { l = JSON.parse(leggiLocale('renko_fiscale_esiti') || '[]'); } catch (x) { l = []; } salvaLocale('renko_fiscale_esiti', JSON.stringify(l.concat({ fn: 'annullo_esito', p: p }))); c.annullo_fiscale = r.esito; }
+    c.annullo_rif = p.p_rif; c.annullo_msg = p.p_msg; if (poi) poi();
+  }
+  async function stampa(doc) {
+    var l; try { l = await rpc('annullo_inizia', { p_id: c.id, p_ricarica: !!c.ricarica, p_doc: doc || null }); } catch (e) { c.annullo_msg = traduci(e); if (!isRete(e)) { var x = await rpc(c.ricarica ? 'staff_ricarica' : 'staff_conto', { p_conto: c.id }); c.annullo_fiscale = x.annullo_fiscale; } return dis(); }
+    if (doc) c.documento = doc; $('#anF', v).innerHTML = '<p class="prova">Stampa del documento di annullo in corso… non spegnere e non chiudere.</p>'; await esito(await EscPos.fiscale(l)); dis();
+  }
+  async function no() { if (!await chiedi('Il documento di annullo non è uscito?', 'Controlla bene la carta della fiscale: dopo la conferma potrai stamparlo di nuovo.', 'Non è uscito', true)) return; await esito({ esito: 'errore', messaggio: 'Non uscito, confermato dall’operatore' }); dis(); }
+  function dis() {
+    var d = $('#anF', v), s = c.annullo_fiscale, m = c.annullo_msg || '', doc = c.documento || {}, h = '', b = [];
+    if (s === 'emesso') { h = '<p class="prova bene">' + esc(m || 'Documento commerciale di annullo emesso' + (c.annullo_rif ? ': ' + c.annullo_rif : '') + '.') + '</p>'; if (/^Inviato senza conferma/.test(m)) b.push(['Non è uscito', no]); }
+    else if (s === 'in_corso' || s === 'incerto') { h = '<p class="prova ko">' + esc(m || 'Non so se il documento di annullo è uscito. Guarda la fiscale') + '.</p>'; b.push(['È uscito', async function () { await esito({ esito: 'emesso', messaggio: 'Confermato dall’operatore' }); dis(); }], ['Non è uscito', no]); }
+    else {
+      h = (m ? '<p class="prova ko">Annullo NON stampato: ' + esc(m) + '.</p>' : '') + (app ? '<p>Controlla sullo scontrino da annullare la riga <b>DOCUMENTO N.</b> Per esempio 0012-0007: prima la chiusura, poi il numero.</p><div class="due">' + campo('Documento n.', 'doc', completo(doc) ? doc.z + '-' + doc.numero : doc.numero ? '-' + doc.numero : '', 'placeholder="0012-0007" inputmode="text" maxlength="9" autocomplete="off"') + campo('Data dello scontrino', 'data', doc.data || giorno(new Date(c.creato_il)), 'type="date"') + '</div>' + campo('Matricola, solo se lo scontrino è di un altro registratore', 'matr', doc.matricola || '', 'maxlength="11" autocomplete="off"') : '<p class="prova">Si stampa dall’app Renko Card Cassa, sul PC o sul tablet collegato alla fiscale: Ultimi conti, tocca il movimento annullato.</p>');
+      if (app) b.push(['Stampa annullo', async function () { var t = /^(\d{1,4})\D+(\d{1,4})$/.exec(val(v, 'doc').trim()), g = val(v, 'data'); if (!t || !g) return avviso('Scrivi il numero come sullo scontrino, per esempio 0012-0007, e la data.', 'errore'); await stampa({ z: ('000' + t[1]).slice(-4), numero: ('000' + t[2]).slice(-4), data: g, matricola: val(v, 'matr').trim() }); }]);
+    }
+    d.innerHTML = h; var a = document.createElement('div'); a.className = 'azioniFiscale'; b.forEach(function (x) { var k = document.createElement('button'); k.className = 'btn'; k.textContent = x[0]; k.onclick = function () { conBlocco(k, x[1]); }; a.appendChild(k); }); if (b.length) d.appendChild(a);
+  }
+  if (auto && app && completo(c.documento)) conBlocco(null, function () { return stampa(null); }); else dis();
 }
 
 /* Scontrino delle ricariche PayPal: stesso stato e stessi pulsanti in Admin e nello spooler */

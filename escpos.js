@@ -97,10 +97,10 @@ var EscPos = (function () {
     return new Promise(function (si) {
       if (!window.CassaBridge) return si({ esito: 'errore', messaggio: 'la fiscale stampa solo dall’app Renko Card Cassa', rif: '' });
       if (!window.CassaBridge.fiscale) return si({ esito: 'errore', messaggio: 'questa versione dell’app non stampa sulla fiscale: aggiornala', rif: '' });
-      if (lavoro.azione === 'scontrino' || lavoro.azione === 'iva') { var min = window.CassaBridge.windows ? [2, 2] : [1, 2], ver = String(window.CassaBridge.versione()).split('.').map(Number);
-        if (ver[0] < min[0] || ver[0] === min[0] && ver[1] < min[1]) return si({ esito: 'errore', messaggio: 'aggiorna l’app alla versione ' + min.join('.') + '.0 per usare i nuovi pagamenti', rif: '' }); }
+      if (['scontrino', 'iva', 'annullo'].indexOf(lavoro.azione) >= 0) { var an = lavoro.azione === 'annullo', min = window.CassaBridge.windows ? [2, an ? 5 : 2] : [1, an ? 4 : 2], ver = String(window.CassaBridge.versione()).split('.').map(Number);
+        if (ver[0] < min[0] || ver[0] === min[0] && ver[1] < min[1]) return si({ esito: 'errore', messaggio: 'aggiorna l’app alla versione ' + min.join('.') + '.0 per ' + (an ? 'stampare gli annulli' : 'usare i nuovi pagamenti'), rif: '' }); }
       if (!window.CassaBridge.windows && (ver && (ver[0] < 1 || ver[0] === 1 && ver[1] < 3))) (lavoro.righe || []).forEach(function (x) { if (x.breve) x.nome = x.breve; });      // app Android vecchia: tutto nella descrizione
-      var id = 'f' + (++n); attF[id] = { si: si, t: setTimeout(function () { window.__fiscaleEsito(id, { esito: 'incerto', messaggio: 'La fiscale non ha risposto in tempo. Guarda se lo scontrino è uscito', rif: '' }); }, lavoro.azione === 'chiusura' ? 260000 : 150000) };
+      var id = 'f' + (++n); attF[id] = { si: si, t: setTimeout(function () { window.__fiscaleEsito(id, { esito: 'incerto', messaggio: 'La fiscale non ha risposto in tempo. Guarda se il documento è uscito', rif: '' }); }, lavoro.azione === 'chiusura' || lavoro.azione === 'annullo' ? 260000 : 150000) };
       window.CassaBridge.fiscale(id, JSON.stringify(lavoro));
     });
   }

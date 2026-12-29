@@ -1,24 +1,30 @@
 /* Modalita' cassa: solo conti pagati con card */
 (function () {
   if (window.CassaBridge && window.CassaBridge.spoolerAttivo) { location.replace('spooler.html'); return; }      // questo PC lavora come spooler
-  var imp = {}, io = { permessi: [] }, cate = [], prod = [], vari = [], stam = [], metodi = [], pag = [], aggiornaPag = null, catSel = null, cli = null, righe = [], sconto = null, idConto = nuovoId(), inviato = false, pagando = false;
+  var imp = {}, io = { permessi: [] }, cate = [], prod = [], vari = [], aliq = [], stam = [], metodi = [], pag = [], aggiornaPag = null, catSel = null, cli = null, righe = [], sconto = null, idConto = nuovoId(), inviato = false, pagando = false;
   var tav = null, divisione = null, romana = null, unico = 0, evid = -1, layout = {}, DISP = leggiLocale('renko_dispositivo');
   if (!DISP) { DISP = nuovoId(); salvaLocale('renko_dispositivo', DISP); }
   if (!avvia({}, true)) return;
   entra();
   async function entra() {
     try {
+      await Rete.pronta();
+      /* All'avvio senza rete si parte da quello che c'e' sul dispositivo */
+      if (leggiLocale('renko_dentro') && Rete.possibile() && !await Rete.prova()) { Rete.collega({ dentro: true }); Rete.stacca(); io = Rete.preso('cat').io; if (io.operatori && !(io.operatore && leggiLocale('renko_operatore') && leggiLocale('renko_operatore') !== 'nessuno')) { await catalogo(); $('#accesso').innerHTML = ''; return blocca(); } }
+      if (Rete.giu()) { if (!io.permessi.length && !io.nome) io = Rete.preso('cat').io; await catalogo(); return mostraCassa(); }
       var s = (await sb.auth.getSession()).data.session;
-      if (!s) { $('#app').hidden = true; return moduloAccesso($('#accesso'), 'Cassa', false, entra); }
+      if (!s) { if (await Rete.caduta()) return entra(); $('#app').hidden = true; return moduloAccesso($('#accesso'), 'Cassa', false, entra); }
       var r = await rpc('mio_profilo');
       if (!r) { await sb.auth.signOut(); entra(); return avviso('Account non abilitato alla cassa.', 'errore'); }
       if (!r.operatori && leggiLocale('renko_operatore')) { togliLocale('renko_operatore'); return entra(); }
-      io = r; await catalogo(); if (r.operatori && !r.operatore) { $('#accesso').innerHTML = ''; return blocca(); }
-      $('#accesso').innerHTML = ''; $('#app').hidden = false; ripristina(); disegna(); if (tav && !inviato) await ricaricaTavolo(true); else if (!tav && !righe.length && !inviato && imp.apri_sala) Sala.apri();
+      io = r; await catalogo(); salvaLocale('renko_dentro', '1'); Rete.collega({ dentro: true }); if (Rete.daInviare()) Rete.torna(); if (r.operatori && !r.operatore) { $('#accesso').innerHTML = ''; return blocca(); }
+      await mostraCassa();
     } catch (e) { $('#accesso').innerHTML = '<div class="scheda accesso"><h1>Cassa</h1><p>' + esc(traduci(e)) + '</p><button class="btn largo">Riprova</button></div>'; $('#accesso .btn').onclick = entra; }
   }
+  async function mostraCassa() { $('#accesso').innerHTML = ''; $('#app').hidden = false; Rete.collega({ dentro: true }); ripristina(); disegna(); if (tav && !inviato) await ricaricaTavolo(true); else if (!tav && !righe.length && !inviato && imp.apri_sala) Sala.apri(); }
   async function catalogo() {
-    var r = await Promise.all([ok(sb.from('impostazioni').select('*').eq('id', 1).single()), tutti('categorie'), tutti('prodotti'), tutti('varianti'), tutti('stampanti'), tutti('pagamenti'), ok(sb.from('tavoli').select('id').limit(1))]); Sala.ci(r[6].length > 0);
+    var r = Rete.giu() ? Rete.preso('cat').r : await Promise.all([ok(sb.from('impostazioni').select('*').eq('id', 1).single()), tutti('categorie'), tutti('prodotti'), tutti('varianti'), tutti('stampanti'), tutti('pagamenti'), ok(sb.from('tavoli').select('id').limit(1)), tutti('aliquote'), tutti('operatori')]); Sala.ci(r[6].length > 0); aliq = r[7];
+    if (!Rete.giu()) { Rete.tieni('cat', { r: r, io: io }); if (r[6].length) Sala.fotografa(); }
     imp = r[0]; cate = r[1].filter(function (c) { return c.attiva; }); prod = r[2].filter(function (p) { return p.attivo && cate.some(function (c) { return c.id === p.categoria_id; }); }); vari = r[3].filter(function (x) { return x.attiva; }); stam = r[4]; metodi = r[5].filter(function (x) { return x.attivo; });
     applicaColore(imp.colore); $('#negozio').textContent = imp.nome_negozio; layout = imp.layout || {}; applicaLayout();
     if (!cate.some(function (c) { return c.id === catSel; })) catSel = cate.length ? cate[0].id : null;
@@ -33,20 +39,20 @@
   function prezza(x) { x.prezzo = Math.round((x.base + x.v.reduce(function (t, id) { return t + Number(variante(id).prezzo); }, 0)) * 100) / 100; }
   /* ---- operatori: la cassa resta collegata, chi lavora si riconosce col PIN. I permessi li controlla il database */
   var ultimoTocco = Date.now(); ['pointerdown', 'keydown'].forEach(function (t) { document.addEventListener(t, function () { ultimoTocco = Date.now(); }, true); });
-  setInterval(function () { var m = Number(imp.operatore_richiedi); if (m && io.operatore && !$('#blocco') && !$('.velo') && !pagando && !inviato && Date.now() - ultimoTocco > m * 60000) blocca(); }, 5000);
-  setInterval(function () { if (io.operatore && !$('#blocco') && !$('.velo') && !pagando) rpc('mio_profilo').then(function (r) { if (r && r.operatori && !r.operatore) blocca(); }, function () { /* al prossimo giro */ }); }, 300000);
+  setInterval(function () { var m = Number(imp.operatore_richiedi); if (m && io.operatore && !$('#blocco') && !$('.velo') && !pagando && !inviato && Date.now() - ultimoTocco > m * 60000) blocca(); else if (io.operatore && !Rete.giu() && leggiLocale('renko_operatore') === 'nessuno' && !$('#blocco') && !$('.velo') && !pagando && !inviato && !righe.length) blocca(); }, 5000);
+  setInterval(function () { if (io.operatore && !Rete.giu() && !$('#blocco') && !$('.velo') && !pagando) rpc('mio_profilo').then(function (r) { if (r && r.operatori && !r.operatore) blocca(); }, function () { /* al prossimo giro */ }); }, 300000);
   async function blocca() {
     if ($('#blocco')) return; var v = document.createElement('div'); v.id = 'blocco'; v.innerHTML = '<div class="bloccoCorpo"><p class="oraB"></p><h1>' + esc(imp.nome_negozio || 'Cassa') + '</h1><div id="bScelta"><p class="vuoto">Caricamento…</p></div></div>'; document.body.appendChild(v);
     function ora() { var o = $('.oraB', v); if (!o || !document.body.contains(v)) return clearInterval(tic); o.textContent = new Date().toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }); } var tic = setInterval(ora, 5000), tasti = null; ora();
     function suTasto(e) { if (!document.body.contains(v) || v.id !== 'blocco') return document.removeEventListener('keydown', suTasto); if (tasti) tasti(e); } document.addEventListener('keydown', suTasto);
-    if (io.operatore) { if (tav) try { await salvaTavolo(); } catch (e) { /* si salva piu' tardi */ } try { await rpc('operatore_esci'); } catch (e) { /* scade da solo */ } }
-    salvaLocale('renko_operatore', 'nessuno'); io = { permessi: [], nome: '', operatori: true }; elencoOp();
+    if (io.operatore) { if (tav) try { await salvaTavolo(); } catch (e) { /* si salva piu' tardi */ } var chiEsce = io.operatore.id; if (Rete.giu()) Rete.conserva(chiEsce, leggiLocale('renko_operatore')); else { Rete.dimentica(chiEsce); try { await rpc('operatore_esci'); } catch (e) { /* scade da solo */ } } }
+    salvaLocale('renko_operatore', 'nessuno'); io = { permessi: [], nome: '', operatori: true }; ricordaIo(); elencoOp();
     async function elencoOp() {
-      var l; try { l = (await tutti('operatori')).filter(function (o) { return o.attivo; }); } catch (e) { $('#bScelta', v).innerHTML = '<p>' + esc(traduci(e)) + '</p><button class="btn">Riprova</button>'; $('#bScelta .btn', v).onclick = elencoOp; return; }
+      var l; try { l = (Rete.giu() ? Rete.preso('cat').r[8] : await tutti('operatori')).filter(function (o) { return o.attivo; }); } catch (e) { $('#bScelta', v).innerHTML = '<p>' + esc(traduci(e)) + '</p><button class="btn">Riprova</button>'; $('#bScelta .btn', v).onclick = elencoOp; return; }
       if (!l.length) { togliLocale('renko_operatore'); v.remove(); return entra(); }
       $('#bScelta', v).innerHTML = '<p>Chi sta lavorando?</p><div class="opGriglia">' + l.map(function (o, i) { return '<button data-o="' + i + '"><i style="background:' + esc(o.colore) + ';color:' + testoSu(o.colore) + '">' + esc(iniziali(o.nome)) + '</i><b>' + esc(o.nome) + '</b><small>' + (o.ruolo === 'admin' ? 'Amministratore' : 'Cassiere') + '</small></button>'; }).join('') + '</div><button class="testo" id="opAcc">Scollega questo dispositivo</button>';
       $('.opGriglia', v).onclick = function (e) { var b = e.target.closest('[data-o]'); if (!b) return; var o = l[b.dataset.o]; if (o.con_pin) pin(o); else conBlocco(b, function () { return prova(o, ''); }); };
-      $('#opAcc', v).onclick = async function () { if (!await chiedi('Scollegare il dispositivo?', 'Per riaprire la cassa serviranno email e password.', 'Scollega', true)) return; togliLocale('renko_operatore'); await sb.auth.signOut({ scope: 'local' }); location.reload(); };
+      $('#opAcc', v).onclick = async function () { if (daSpedire()) return; if (!await chiedi('Scollegare il dispositivo?', 'Per riaprire la cassa serviranno email e password.', 'Scollega', true)) return; togliLocale('renko_operatore'); togliLocale('renko_dentro'); await sb.auth.signOut({ scope: 'local' }); location.reload(); };
     }
     function pin(o) {
       var c = ''; $('#bScelta', v).innerHTML = '<p><i class="opIni" style="background:' + esc(o.colore) + ';color:' + testoSu(o.colore) + '">' + esc(iniziali(o.nome)) + '</i> <b>' + esc(o.nome) + '</b></p><div class="pinPunti" aria-live="polite"></div><p class="pinMsg" role="alert"></p><div class="tasti pin">' + ['1', '2', '3', '4', '5', '6', '7', '8', '9', '⌫', '0', '✓'].map(function (k) { return '<button type="button"' + (k === '✓' ? ' class="si" aria-label="Conferma"' : k === '⌫' ? ' aria-label="Cancella"' : '') + '>' + k + '</button>'; }).join('') + '</div><button class="testo" id="opInd">Cambia operatore</button>';
@@ -55,9 +61,17 @@
       $('.pin', v).onclick = function (e) { if (e.target.tagName === 'BUTTON') batti(e.target.textContent); }; $('#opInd', v).onclick = function () { tasti = null; elencoOp(); };
       tasti = function (e) { if ($('.velo')) return; if (/^[0-9]$/.test(e.key)) batti(e.key); else if (e.key === 'Backspace') batti('⌫'); else if (e.key === 'Enter') { e.preventDefault(); batti('✓'); } };
     }
-    async function prova(o, c) { var x = await rpc('operatore_entra', { p_id: o.id, p_pin: c }); if (!x.ok) return x.messaggio; salvaLocale('renko_operatore', x.gettone); clearInterval(tic); ultimoTocco = Date.now(); v.id = 'bloccoVia'; setTimeout(function () { v.remove(); }, 260); if ($('#app').hidden) return entra(); io = await rpc('mio_profilo'); disegna(); if (Sala.aperta()) Sala.apri(); }
+    async function prova(o, c) {
+      var x = null; if (!Rete.giu()) try { x = await rpc('operatore_entra', { p_id: o.id, p_pin: c }); } catch (e) { if (!isRete(e) || !await Rete.caduta()) throw e; }
+      if (x) { if (!x.ok) return x.messaggio; salvaLocale('renko_operatore', x.gettone); Rete.ricordaPin(o.id, c).catch(function () { /* entrera' con la rete */ }); } else { var no = await Rete.entra(o, c); if (no) return no; }
+      clearInterval(tic); ultimoTocco = Date.now(); v.id = 'bloccoVia'; setTimeout(function () { v.remove(); }, 260); if (!x) { io = ioDi(o); if ($('#app').hidden) { ricordaIo(); return mostraCassa(); } } else { if ($('#app').hidden) return entra(); io = await rpc('mio_profilo'); } ricordaIo(); disegna(); if (Sala.aperta()) Sala.apri();
+    }
+    function ioDi(o) { var tutto = o.ruolo === 'admin'; return { account: Rete.preso('cat').io.account, ruolo: tutto ? 'admin' : 'cassa', nome: o.nome, operatori: true, operatore: { id: o.id, nome: o.nome, ruolo: o.ruolo, colore: o.colore }, permessi: tutto ? Object.keys(PERMESSI_OP) : o.permessi }; }
   }
   function iniziali(n) { var p = String(n).trim().split(/\s+/); return (p[0].charAt(0) + (p[1] ? p[1].charAt(0) : '')).toUpperCase(); }
+  function ricordaIo() { var k = Rete.preso('cat'); if (k) { io.account = io.account || k.io.account; k.io = io; Rete.tieni('cat', k); } }
+  /* Prima di scollegarsi tutto deve essere arrivato nel cloud */
+  function daSpedire() { var n = Rete.daInviare(); if (n) avviso('Ci sono ancora vendite o tavoli da inviare al cloud: aspetta la rete prima di uscire.', 'errore'); return n > 0; }
   function fiscaleSi() { return imp.fiscale_protocollo && imp.fiscale_protocollo !== 'nessuna'; }
   function puo(c, detto) { var si = io.permessi.indexOf(c) >= 0; if (!si && detto !== false) avviso((io.operatore ? io.operatore.nome + ' non è abilitato' : 'Il tuo account non è abilitato') + '. Chiedi all’amministratore.', 'errore'); return si; }
   function trova(id) { return prod.filter(function (p) { return p.id === id; })[0]; }
@@ -152,20 +166,20 @@
     $('.tagli', v).onclick = function (e) { var b = e.target.closest('[data-x]'); if (b) { sconto = { tipo: 'perc', v: Number(b.dataset.x) }; memorizza(); disConto(); v.chiudi(); } };
   }
   /* ---- conti sospesi: stanno nel cloud, quindi non si perdono */
-  async function contaSospesi() { try { var d = await ok(sb.from('sospesi').select('id')); $('#bSosp').textContent = 'Sospesi' + (d.length ? ' (' + d.length + ')' : ''); } catch (e) { /* al prossimo aggiornamento */ } }
+  async function contaSospesi() { try { var d = Rete.giu() ? Rete.sospesi() : await ok(sb.from('sospesi').select('id')); $('#bSosp').textContent = 'Sospesi' + (d.length ? ' (' + d.length + ')' : ''); } catch (e) { /* al prossimo aggiornamento */ } }
   function sospendi() {
     if (bloccato()) return;
-    finestra('Sospendi il conto', campo('Nome o tavolo', 'nome', cli ? cli.nome + ' ' + cli.cognome : '', 'maxlength="40"'), [{ t: 'Indietro' }, { t: 'Sospendi', c: '', f: async function (v) { var n = val(v, 'nome').trim(); if (!n) { avviso('Scrivi un nome per ritrovarlo.', 'errore'); return false; } var r = await sb.from('sospesi').insert({ id: idConto, nome: n, totale: totale(), dati: { cli: cli, righe: righe, sconto: sconto }, operatore_nome: io.nome }); if (r.error && r.error.code !== '23505') throw r.error; nuovo(); contaSospesi(); avviso('Conto sospeso'); } }]);
+    finestra('Sospendi il conto', campo('Nome o tavolo', 'nome', cli ? cli.nome + ' ' + cli.cognome : '', 'maxlength="40"'), [{ t: 'Indietro' }, { t: 'Sospendi', c: '', f: async function (v) { var n = val(v, 'nome').trim(); if (!n) { avviso('Scrivi un nome per ritrovarlo.', 'errore'); return false; } var so = { id: idConto, nome: n, totale: totale(), dati: { cli: cli, righe: righe, sconto: sconto }, operatore_nome: io.nome }; if (!Rete.giu()) { var r = await sb.from('sospesi').insert(so); if (r.error && r.error.code !== '23505' && !(isRete(r.error) && await Rete.caduta())) throw r.error; } if (Rete.giu()) { so.creato_il = new Date().toISOString(); await Rete.sospendi(JSON.parse(JSON.stringify(so))); } nuovo(); contaSospesi(); avviso('Conto sospeso'); } }]);
   }
   $('#bSosp').onclick = function () {
     if (bloccato()) return;
     conBlocco(this, async function () {
-      var d = await ok(sb.from('sospesi').select('*').order('creato_il')), v = finestra('Conti sospesi', d.length ? d.map(function (c, i) { return '<div class="scelta"><span><b>' + esc(c.nome) + '</b><small>' + dataOra(c.creato_il) + ' · ' + esc(c.operatore_nome) + '</small></span><span><b>' + eur(c.totale) + '</b> <button class="btn piccolo chiaro" data-x="' + i + '">Elimina</button> <button class="btn piccolo" data-i="' + i + '">Riprendi</button></span></div>'; }).join('') : '<p class="vuoto">Nessun conto sospeso.</p>', [{ t: 'Chiudi' }], 'larga');
+      var d = Rete.giu() ? Rete.sospesi().slice() : await ok(sb.from('sospesi').select('*').order('creato_il')), qui = Rete.giu(), v = finestra('Conti sospesi', (qui ? '<p class="prova">Senza rete vedi solo i conti sospesi adesso da questo dispositivo.</p>' : '') + (d.length ? d.map(function (c, i) { return '<div class="scelta"><span><b>' + esc(c.nome) + '</b><small>' + dataOra(c.creato_il) + ' · ' + esc(c.operatore_nome) + '</small></span><span><b>' + eur(c.totale) + '</b> <button class="btn piccolo chiaro" data-x="' + i + '">Elimina</button> <button class="btn piccolo" data-i="' + i + '">Riprendi</button></span></div>'; }).join('') : '<p class="vuoto">Nessun conto sospeso.</p>'), [{ t: 'Chiudi' }], 'larga');
       $('.corpo', v).onclick = function (e) { var b = e.target.closest('button'); if (!b) return; conBlocco(b, async function () {
         var c = d[b.dataset.i || b.dataset.x]; if (b.dataset.i && (righe.length || tav)) return avviso('Prima paga, sospendi o svuota il conto aperto.', 'errore'); if (b.dataset.x && !await chiedi('Eliminare il conto “' + c.nome + '”?', 'I prodotti inseriti andranno persi.', 'Elimina', true)) return;
-        var t = await ok(sb.from('sospesi').delete().eq('id', c.id).select()); contaSospesi(); v.chiudi(); if (!t.length) return avviso('Questo conto è già stato ripreso.', 'errore'); if (b.dataset.x) return avviso('Conto eliminato');
+        var t = qui ? (await Rete.riprendi(c.id) ? [c] : []) : await ok(sb.from('sospesi').delete().eq('id', c.id).select()); contaSospesi(); v.chiudi(); if (!t.length) return avviso('Questo conto è già stato ripreso.', 'errore'); if (b.dataset.x) return avviso('Conto eliminato');
         righe = c.dati.righe; sconto = c.dati.sconto; cli = null; idConto = nuovoId(); allinea(); memorizza(); disConto();
-        if (c.dati.cli) { try { var a = await rpc('staff_cerca_clienti', { p_testo: String(c.dati.cli.codice) }); if (a[0] && a[0].id === c.dati.cli.id) scegli(a[0]); } catch (x) { avviso('Conto ripreso: scegli di nuovo il cliente.', 'errore'); } }
+        if (c.dati.cli) { try { var a = await rpc('staff_cerca_clienti', { p_testo: String(c.dati.cli.codice) }); if (a[0] && a[0].id === c.dati.cli.id) scegli(a[0]); } catch (x) { if (Rete.giu()) { cli = c.dati.cli; memorizza(); disConto(); } else avviso('Conto ripreso: scegli di nuovo il cliente.', 'errore'); } }
       }); };
     });
   };
@@ -247,6 +261,7 @@
     }
     function metti(m, scritto) {
       var resta = T - messo(); if (resta <= 0) return;
+      if (m.tipo === 'card' && Rete.giu()) return avviso('Senza rete non si può usare la card: il saldo sta nel cloud. Scegli un altro pagamento.', 'errore');
       if ((m.tipo === 'card' || m.chiede_cliente) && !cli) { var d0 = dig; cercaCliente(function () { dig = d0; metti(m, scritto); }); return; }
       var x = scritto || dig || resta, p = { id: m.id, importo: Math.min(x, resta), ricevuto: 0 };
       if (m.tipo === 'card') { var disp = cent(cli.saldo) - pag.reduce(function (t, y) { return t + (trovaM(y.id).tipo === 'card' ? y.importo : 0); }, 0); if (disp <= 0) { avviso('Il saldo della card è finito.', 'errore'); return; } if (disp < p.importo) { p.importo = disp; avviso('Saldo card insufficiente: usati ' + eur(disp / 100) + ', scegli come pagare il resto.', 'errore'); } }
@@ -261,15 +276,25 @@
     };
     dis();
   }
+  function conCard() { return pag.some(function (p) { var m = metodi.filter(function (x) { return x.id === p.id; })[0]; return m && m.tipo === 'card'; }); }
   async function paga() {
-    if (pagando) return; pagando = true; inviato = true; memorizza(); var c, rom = romana, nuove = rom && rom.pagate ? [] : tav ? daInviare() : rom ? righe.map(function (r) { return vociRiga(r, r.qta); }) : null, eraTav = tav, div = divisione;
+    if (pagando) return; pagando = true; var dubbio = inviato; try { await Rete.controlla(); } catch (e) { /* lo dice la richiesta */ }
+    if (Rete.giu() && conCard()) { pagando = false; avviso(dubbio ? 'Senza rete non posso sapere se il pagamento con la card è passato: premi “Verifica pagamento” quando torna.' : 'Senza rete non si può usare la card: togli quel pagamento e scegline un altro.', 'errore'); return false; }
+    inviato = true; memorizza(); var qui = null, c, rom = romana, nuove = rom && rom.pagate ? [] : tav ? daInviare() : rom ? righe.map(function (r) { return vociRiga(r, r.qta); }) : null, eraTav = tav, div = divisione;
     try {
       var par = { p_conto: idConto, p_cliente: cli ? cli.id : null, p_righe: righe.map(function (r) { return { prodotto_id: r.p, qta: r.qta, prezzo: r.base, varianti: r.v, nota: r.nota }; }), p_sconto: valSconto(), p_pagamenti: pag.map(function (p) { return { id: p.id, importo: p.importo / 100, ricevuto: p.ricevuto / 100 }; }) };
       if (tav) { par.p_tconto = tav.id; par.p_versione = tav.versione; par.p_resta = divisione ? { righe: divisione.resta, sconto: sconto, cli: divisione.cli, storni: [] } : null; par.p_totale_resta = divisione ? divisione.totResta : romana ? (cent(totale()) - Math.round(cent(totale()) * (romana.pagate + romana.ora) / romana.n)) / 100 : 0; }
       if (romana) par.p_quota = { n: romana.n, da: romana.pagate + 1, a: romana.pagate + romana.ora };
-      c = await Promise.race([rpc(tav ? 'cassa_paga_tavolo' : 'cassa_paga', par),
-        new Promise(function (x, no) { setTimeout(function () { no(new Error('timeout')); }, 20000); })]);
+      if (!conCard()) try { qui = Rete.calcola(par, { prod: prod, cate: cate, vari: vari, aliq: aliq, metodi: metodi, imp: imp }, { id: io.operatore && io.operatore.id, nome: io.nome, cliente: cli ? cli.nome + ' ' + cli.cognome : '', tavolo: tav && tav.nome, sala: tav && tav.sala }); if (tav && !divisione && !(romana && romana.pagate + romana.ora < romana.n)) qui.p.coperti = qui.c.coperti = tav.coperti; } catch (x) { if (Rete.giu()) { inviato = dubbio; pagando = false; memorizza(); disConto(); throw x; } }
+      if (!Rete.giu()) try {
+        c = await Promise.race([rpc(tav ? 'cassa_paga_tavolo' : 'cassa_paga', par), new Promise(function (x, no) { setTimeout(function () { no(new Error('timeout')); }, conCard() ? 20000 : 12000); })]); c.qui = qui;
+      } catch (e) { if (!qui || e.code && !isRete(e) || !await Rete.caduta()) throw e; }
+      if (!c) {                                          // senza rete: stesso codice, quindi se il primo invio era arrivato non raddoppia
+        try { c = (await Rete.aggiungi(qui)).c; } catch (e) { inviato = dubbio; pagando = false; memorizza(); disConto(); throw e; }
+        if (tav) { tav.firme = (tav.firme || []).concat(idConto); c.tavolo_versione = divisione || romana && romana.pagate + romana.ora < romana.n ? tav.versione || -1 : null; }
+      }
     } catch (e) {
+      if (!pagando) throw e;
       pagando = false;
       if (isRete(e) || !e.code) { disConto(); avviso('Connessione caduta: non so se il pagamento è passato. Premi “Verifica pagamento”, non verrà scalato due volte.', 'errore'); return; }
       inviato = false; memorizza();                       // rifiutato dal cloud: nulla e' stato scalato
@@ -280,6 +305,7 @@
     if (rom && rom.pagate + rom.ora < rom.n && (!eraTav || c.tavolo_versione)) { righe = ri0; sconto = sc0; romana = { n: rom.n, pagate: rom.pagate + rom.ora, ora: 1 }; if (eraTav) { tav = eraTav; tav.versione = c.tavolo_versione; tav.att = null; } salvaStato(); disConto(); }
     if (div && !eraTav) { righe = div.resta; sconto = sc0; cli = div.cli; salvaStato(); disConto(); }
     if (eraTav && div && c.tavolo_versione) { tav = eraTav; tav.versione = c.tavolo_versione; tav.preconto = false; tav.att = null; tav.storni = []; righe = div.resta; sconto = sc0; cli = div.cli; salvaStato(); disConto(); }
+    if (eraTav) { if (Rete.trova(c.id)) { if (tav) { if (tav.versione === -1) tav.versione = null; sporco = true; await salvaQui(); } else await chiudiQui(eraTav); } else if (!tav) Rete.notaTavolo({ id: eraTav.id, chiuso: true }); else Rete.notaTavolo(Object.assign(tavoloQui(), { versione: tav.versione })); }
     esito(c, nuove, eraTav);
   }
   function comande(c) {
@@ -289,6 +315,7 @@
   /* ---- scontrino FISCALE: lo stato sta nel cloud, quindi non puo' uscire due volte */
   function esitiInSospeso() { try { return JSON.parse(leggiLocale('renko_fiscale_esiti') || '[]'); } catch (e) { return []; } }
   async function registraEsito(c, r) {
+    var loc = Rete.trova(c.id); if (loc && await Rete.attendi(loc)) { await Rete.esito(loc, r); c.fiscale = r.esito; c.fiscale_rif = r.rif || ''; c.fiscale_msg = r.messaggio || ''; return; }
     var p = { p_conto: c.id, p_esito: r.esito, p_rif: r.rif || '', p_msg: r.messaggio || '' };
     var fn = c.ricarica ? 'ricarica_fiscale_esito' : 'fiscale_esito'; try { c.fiscale = await rpc(fn, p); c.fiscale_rif = p.p_rif; c.fiscale_msg = p.p_msg; }
     catch (e) { if (e.code && !isRete(e)) throw e; salvaLocale('renko_fiscale_esiti', JSON.stringify(esitiInSospeso().concat({ fn: fn, p: p }))); c.fiscale = p.p_esito; c.fiscale_rif = p.p_rif; c.fiscale_msg = p.p_msg; }
@@ -297,9 +324,17 @@
   setInterval(function () { if (esitiInSospeso().length) inviaEsiti(); }, 15000);
   async function emetti(v, c) {
     if (!window.CassaBridge || !window.CassaBridge.fiscale) { c.fiscale_msg = window.CassaBridge ? 'Aggiorna l’app: questa versione non stampa sulla fiscale' : 'La fiscale stampa solo dall’app Renko Card Cassa'; return mostraFiscale(v, c); }
-    var l; try { l = await rpc(c.ricarica ? 'ricarica_fiscale_inizia' : 'fiscale_inizia', { p_conto: c.id }); } catch (e) { try { var x = await rpc(c.ricarica ? 'staff_ricarica' : 'staff_conto', { p_conto: c.id }); c.fiscale = x.fiscale; c.fiscale_rif = x.fiscale_rif; } catch (y) { /* resta lo stato noto */ } c.fiscale_msg = traduci(e); return mostraFiscale(v, c); }
+    if (Rete.trova(c.id)) return emettiQui(v, c);
+    var l; try { l = await rpc(c.ricarica ? 'ricarica_fiscale_inizia' : 'fiscale_inizia', { p_conto: c.id }); } catch (e) { if (isRete(e) && c.qui && c.qui.p && await Rete.caduta()) { await Rete.aggiungi(c.qui); return emettiQui(v, c); } try { var x = await rpc(c.ricarica ? 'staff_ricarica' : 'staff_conto', { p_conto: c.id }); c.fiscale = x.fiscale; c.fiscale_rif = x.fiscale_rif; } catch (y) { /* resta lo stato noto */ } c.fiscale_msg = traduci(e); return mostraFiscale(v, c); }
     $('#st', v).className = 'prova'; $('#st', v).hidden = false; $('#st', v).textContent = 'Scontrino fiscale in corso… non spegnere e non chiudere.';
     l.azione = 'scontrino'; var r = await EscPos.fiscale(l); await registraEsito(c, r); mostraFiscale(v, c);
+  }
+  /* Senza rete il lavoro per la fiscale si prepara qui, con gli stessi dati che usa il cloud */
+  async function emettiQui(v, c) {
+    var x = Rete.trova(c.id); if (!x || !await Rete.attendi(x)) return emetti(v, c); var l = Rete.lavoro(x, imp, aliq, metodi);
+    if (l.errore) { await registraEsito(c, { esito: 'errore', messaggio: l.errore }); return mostraFiscale(v, c); }
+    $('#st', v).className = 'prova'; $('#st', v).hidden = false; $('#st', v).textContent = 'Scontrino fiscale in corso… non spegnere e non chiudere.'; x.occupato = true; x.p.fiscale = 'in_corso';
+    try { await Rete.segna(); var r = await EscPos.fiscale(l); await Rete.esito(x, r); c.fiscale = r.esito; c.fiscale_rif = r.rif || ''; c.fiscale_msg = r.messaggio || ''; } finally { x.occupato = false; } mostraFiscale(v, c);
   }
   function mostraFiscale(v, c) {
     var st = $('#st', v), b = [], t = c.fiscale_msg || ''; st.hidden = false;
@@ -307,6 +342,7 @@
     if (c.fiscale === 'emesso') { st.className = 'prova bene'; st.textContent = t || 'Scontrino fiscale emesso' + (c.fiscale_rif ? ': ' + c.fiscale_rif : '') + '.'; if (/^Inviato senza conferma/.test(t) && puo('annulla', false)) b.push(['Non è uscito', no]); }
     else if (c.fiscale === 'incerto' || c.fiscale === 'in_corso') { st.className = 'prova ko'; st.textContent = (t || 'Non so se lo scontrino fiscale è uscito. Guarda la fiscale') + '.'; b.push(['È uscito', function () { return registraEsito(c, { esito: 'emesso', messaggio: 'Confermato dall’operatore' }); }], ['Non è uscito', no]); }
     else { st.className = 'prova ko'; st.textContent = 'Scontrino fiscale NON emesso' + (t ? ': ' + t : '') + '.'; b.push(['Emetti scontrino fiscale', function () { return emetti(v, c); }]); }
+    if (c.fiscale !== 'emesso' && ['annullato', 'annullata'].indexOf(c.stato) >= 0) b = [];
     async function no() { if (!await chiedi('Lo scontrino non è uscito?', 'Controlla bene la carta e il giornale della fiscale: dopo la conferma potrai emetterlo di nuovo.', 'Non è uscito', true)) return; await registraEsito(c, { esito: 'errore', messaggio: 'Non uscito, confermato dall’operatore' }); }
     var d = document.createElement('div'); d.className = 'azioniFiscale'; b.forEach(function (x) { var k = document.createElement('button'); k.className = 'btn piccolo'; k.textContent = x[0]; k.onclick = function () { conBlocco(k, async function () { await x[1](); mostraFiscale(v, c); }); }; d.appendChild(k); }); if (b.length) st.appendChild(d);
   }
@@ -337,31 +373,57 @@
     if (!await EscPos.pronto()) { st.innerHTML = 'Scontrino non stampato. ' + esc(EscPos.manca()) + '. <button class="testo">Stampa dal browser</button>'; $('button', st).onclick = function () { window.print(); }; return; }
     try { for (var i = 0; i < copie; i++) await EscPos.stampa(s.byte, imp); st.textContent = 'Scontrino stampato.'; } catch (e) { st.textContent = 'Il pagamento è registrato, ma la stampa non è riuscita: ' + e.message + '. Controlla la stampante e premi Ristampa.'; }
   }
+  function daControllare(c) { return (c.stato === 'pagato' || c.stato === 'valida') && ['da_emettere', 'in_corso', 'errore', 'incerto'].indexOf(c.fiscale) >= 0; }
+  function rigaUltimi(c, i) {
+    var r = c.creata_il !== undefined, via = c.stato === 'annullato' || c.stato === 'annullata';
+    return '<button class="scelta" data-i="' + i + '"><span><b>' + (r ? 'Ricarica · ' + esc(nomeCli(c.clienti, true)) : 'N. ' + esc(c.numero) + ' · ' + esc(c.qui ? c.cliente || '—' : nomeCli(c.clienti))) + '</b><small>' + dataOra(c.creato_il || c.creata_il) + (c.qui ? ' · <b class="daFare">DA INVIARE</b>' : '') + (via ? ' · ' + (r ? 'ANNULLATA' : 'ANNULLATO') : '') + (daControllare(c) ? ' · <b class="daFare">SCONTRINO FISCALE DA CONTROLLARE</b>' : annulloDaFare(c) ? ' · <b class="daFare">ANNULLO FISCALE DA STAMPARE</b>' : '') + '</small></span><b>' + eur(r ? c.importo : c.totale) + '</b></button>';
+  }
   $('#bConti').onclick = function () {
     conBlocco(this, async function () {
-      var d = await ok(sb.from('conti').select('id,numero,totale,stato,fiscale,creato_il,clienti(nome,cognome)').order('creato_il', { ascending: false }).limit(40));
-      var v = finestra('Ultimi conti', d.length ? d.map(function (c) { return '<button class="scelta" data-i="' + c.id + '"><span><b>N. ' + c.numero + ' · ' + esc(nomeCli(c.clienti)) + '</b><small>' + dataOra(c.creato_il) + (c.stato === 'annullato' ? ' · ANNULLATO' : '') + (c.stato === 'pagato' && ['da_emettere', 'in_corso', 'errore', 'incerto'].indexOf(c.fiscale) >= 0 ? ' · <b class="daFare">SCONTRINO FISCALE DA CONTROLLARE</b>' : '') + '</small></span><b>' + eur(c.totale) + '</b></button>'; }).join('') : '<p class="vuoto">Ancora nessun conto.</p>', [{ t: 'Chiudi' }], 'larga');
-      $('.corpo', v).onclick = async function (e) { var b = e.target.closest('[data-i]'); if (!b) return; conBlocco(b, async function () { var c = await rpc('staff_conto', { p_conto: b.dataset.i }); var s = EscPos.conto(c, imp, true); var w = finestra('Conto n. ' + c.numero, '<p id="st" class="prova" hidden></p><pre class="ricevuta">' + esc(s.testo) + '</pre>', (c.stato === 'pagato' && puo('annulla', false) ? [{ t: 'Annulla conto', c: 'rosso', f: function () { v.chiudi(); setTimeout(function () { annullaConto(c, aggiornaCliente); }, 0); } }] : []).concat([{ t: 'Chiudi' }, { t: c.fiscale === 'no' ? 'Ristampa' : 'Copia non fiscale', c: '', f: async function () { try { await EscPos.stampa(s.byte, imp); avviso('Copia stampata'); } catch (e) { avviso(e.message, 'errore'); } return false; } }])); if (c.fiscale !== 'no' && c.stato === 'pagato') mostraFiscale(w, c); }); };
+      var qui = Rete.conti().map(function (x) { return x.c; }), d = [], giu = Rete.giu();
+      if (!giu) { var r = await Promise.all([ok(sb.from('conti').select('id,numero,totale,stato,fiscale,annullo_fiscale,creato_il,clienti(nome,cognome)').order('creato_il', { ascending: false }).limit(40)), ok(sb.from('ricariche_cassa').select('id,importo,stato,creata_il,operatore_nome,fiscale,annullo_fiscale,cliente_id,clienti(nome,cognome,codice)').order('creata_il', { ascending: false }).limit(40))]); d = r[0].filter(function (c) { return !Rete.trova(c.id); }).concat(r[1]).sort(function (a, b) { return new Date(b.creato_il || b.creata_il) - new Date(a.creato_il || a.creata_il); }).slice(0, 60); }
+      d = qui.concat(d); var v = finestra('Ultimi conti e ricariche', (giu ? '<p class="prova">Senza rete vedi solo le vendite fatte adesso da questo dispositivo.</p>' : '') + (d.length ? d.map(rigaUltimi).join('') : '<p class="vuoto">Ancora nessun conto.</p>'), [{ t: 'Chiudi' }], 'larga');
+      $('.corpo', v).onclick = function (e) { var b = e.target.closest('[data-i]'); if (b) conBlocco(b, async function () { var c = d[b.dataset.i]; if (c.creata_il !== undefined) { v.chiudi(); return apriRicarica(c.id); } var loc = Rete.trova(c.id); apriConto(loc ? loc.c : await rpc('staff_conto', { p_conto: c.id }), v, loc); }); };
     });
   };
+  function apriConto(c, v, loc) {
+    var s = EscPos.conto(c, imp, true), az = [{ t: 'Chiudi' }, { t: c.fiscale === 'no' ? 'Ristampa' : 'Copia non fiscale', c: '', f: async function () { try { await EscPos.stampa(s.byte, imp); avviso('Copia stampata'); } catch (e) { avviso(e.message, 'errore'); } return false; } }];
+    if (loc) az.unshift({ t: 'Ristampa comande', f: async function () { await stampaComande(w, c, comande(c), true); return false; } });
+    else if (puo('annulla', false)) { if (c.stato === 'pagato') az.unshift({ t: 'Annulla conto', c: 'rosso', f: function () { v.chiudi(); setTimeout(function () { annullaConto(c, aggiornaCliente); }, 0); } }); else if (annulloDaFare(c)) az.unshift({ t: 'Annullo fiscale', c: 'rosso', f: function () { v.chiudi(); setTimeout(function () { finestraAnnullo(c); }, 0); } }); }
+    var w = finestra('Conto n. ' + c.numero, (loc && loc.errore ? '<p class="prova ko">Il cloud non l’ha accettato: ' + esc(loc.errore) + '. La vendita resta salvata qui e riprovo da solo.</p>' : '') + (c.stato === 'annullato' ? '<p class="prova ko">Annullato' + (c.annullato_motivo ? ': ' + esc(c.annullato_motivo) : '') + (c.annullo_fiscale === 'emesso' ? '. Annullo fiscale emesso' + (c.annullo_rif ? ': ' + esc(c.annullo_rif) : '') : annulloDaFare(c) ? '. L’annullo fiscale NON è ancora stampato' : '') + '.</p>' : '') + '<p id="st" class="prova" hidden></p><div id="stc"></div><pre class="ricevuta">' + esc(s.testo) + '</pre>', az);
+    if (c.fiscale !== 'no' && c.stato === 'pagato') mostraFiscale(w, c);
+  }
+  async function apriRicarica(id) { var c = await rpc('staff_ricarica', { p_conto: id }); if (c.stato === 'valida' && c.fiscale === 'da_emettere') { c.fiscale = 'errore'; c.fiscale_msg = 'non ancora inviato'; } esitoCaricoVecchio(c); }
   async function aggiornaCliente() { if (!cli || inviato) return; try { var a = await rpc('staff_cerca_clienti', { p_testo: String(cli.codice) }); if (a[0] && a[0].id === cli.id) scegli(a[0]); } catch (e) { /* il saldo si controlla comunque al pagamento */ } }
 
   /* ---- conto al tavolo: vive nel cloud e si salva da solo dopo ogni modifica */
   var tSalva = null, inSalva = null, sporco = false;
-  function pianifica() { sporco = true; clearTimeout(tSalva); tSalva = setTimeout(function () { salvaTavolo().catch(function (e) { if (e.gestito) return; if (isRete(e) || !e.code) { $('#rete').hidden = false; pianifica(); } else avviso(traduci(e), 'errore'); }); }, 900); }
+  function pianifica() { sporco = true; clearTimeout(tSalva); tSalva = setTimeout(function () { salvaTavolo().catch(function (e) { if (e.gestito) return; if (isRete(e) || !e.code) pianifica(); else avviso(traduci(e), 'errore'); }); }, 900); }
   function foto() { return { p_id: tav.id, p_versione: tav.versione, p_salvataggio: nuovoId(), p_dati: { righe: righe, sconto: sconto, cli: cli, storni: tav.storni, mano: !!tav.mano }, p_totale: totale(), p_coperti: tav.coperti, p_preconto: !!tav.preconto, p_disp: DISP }; }
+  /* Lo stato del tavolo com'e' adesso, nella forma che capisce il cloud */
+  function tavoloQui() { var d = { righe: righe, sconto: sconto, cli: cli, storni: tav.storni, mano: !!tav.mano }; if (romana && romana.pagate) d.romana = { n: romana.n, pagate: romana.pagate }; return { id: tav.id, tavolo_id: tav.tavolo_id, dati: d, totale: romana && romana.pagate ? (cent(totale()) - Math.round(cent(totale()) * romana.pagate / romana.n)) / 100 : totale(), coperti: tav.coperti, aperto_il: tav.aperto_il, preconto_il: tav.preconto ? tav.aperto_il : null }; }
+  async function salvaQui() {
+    if (!tav) return; clearTimeout(tSalva); sporco = false; var t = tav, x = tavoloQui(); x.nome = t.nome; x.sala = t.sala; x.base = t.versione || null; x.firme = (t.firme || []).concat(t.att ? t.att.p_salvataggio : []); x.preconto = !!t.preconto; x.disp = DISP; x.operatore_nome = io.nome; t.att = null; t.firme = [];
+    await Rete.tavolo(x); if (tav === t) salvaStato();
+  }
+  async function chiudiQui(t) { await Rete.tavolo({ id: t.id, tavolo_id: t.tavolo_id, nome: t.nome, base: t.versione || null, firme: (t.firme || []).concat(t.att ? t.att.p_salvataggio : []), chiuso: true, dati: { righe: [] }, totale: 0, coperti: 0, aperto_il: t.aperto_il, disp: DISP, operatore_nome: io.nome }); }
+  async function liberaDb(t) {
+    if (!Rete.giu()) try { await rpc('tavolo_libera', { p_id: t.id, p_versione: t.versione }); return Rete.notaTavolo({ id: t.id, chiuso: true }); } catch (e) { if (!isRete(e) || !await Rete.caduta()) throw e; }
+    await chiudiQui(t);
+  }
   async function salvaTavolo() {
+    if (Rete.giu()) { if (sporco || tav && tav.att) await salvaQui(); return; }
     clearTimeout(tSalva); while (inSalva) { try { await inSalva; } catch (e) { /* riprova sotto */ } }
     if (!tav) return; var t = tav;
     inSalva = (async function () {
       while (t.att || sporco) {                                  // t.att = salvataggio partito e senza risposta: si ripete identico
         if (!t.att) { sporco = false; t.att = JSON.parse(JSON.stringify(foto())); }
-        t.versione = await Promise.race([rpc('tavolo_salva', t.att), new Promise(function (x, no) { setTimeout(function () { no(new Error('timeout')); }, 15000); })]); t.att = null; $('#rete').hidden = navigator.onLine;
+        t.versione = await Promise.race([rpc('tavolo_salva', t.att), new Promise(function (x, no) { setTimeout(function () { no(new Error('timeout')); }, 15000); })]); t.att = null; if (tav === t) Rete.notaTavolo(Object.assign(tavoloQui(), { versione: t.versione }));
         if (tav !== t) return;
       }
       salvaStato();
     })();
-    try { await inSalva; } catch (e) { if (e.code === 'RC001' || e.code === 'RC002') { t.att = null; sporco = false; inSalva = null; e.gestito = true; await ricaricaTavolo(false); } throw e; } finally { inSalva = null; }
+    try { await inSalva; } catch (e) { if (e.code === 'RC001' || e.code === 'RC002') { t.att = null; sporco = false; inSalva = null; e.gestito = true; await ricaricaTavolo(false); } else if (isRete(e) && await Rete.caduta()) { if (tav === t) { inSalva = null; await salvaQui(); } return; } throw e; } finally { inSalva = null; }
   }
   function mettiTavolo(d) {
     var x = d.dati || {}; if (!tav || tav.id !== d.id) idConto = nuovoId(); sporco = false; clearTimeout(tSalva); pag = []; divisione = null; inviato = false;
@@ -378,30 +440,32 @@
     if (l.length === 1) { per = {}; per[l[0].id] = tav.coperti; } else if (!n) per[l[0].id] = tav.coperti; else tav.coperti = n; mettiCoperti(per);
   }
   async function ricaricaTavolo(avvio) {
-    var t = tav; try { var d = await ok(sb.from('tavoli_conti').select('*').eq('id', t.id)); } catch (e) { return avviso('Rete assente: il tavolo ' + t.nome + ' si aggiorna appena torna.', 'errore'); }
+    var t = tav; if (Rete.giu()) { if (avvio && t.att) { sporco = true; await salvaQui(); } return; } try { var d = await ok(sb.from('tavoli_conti').select('*').eq('id', t.id)); } catch (e) { return avviso('Rete assente: il tavolo ' + t.nome + ' si aggiorna appena torna.', 'errore'); }
     if (!d.length) { nuovo(); avviso('Il tavolo ' + t.nome + ' è stato chiuso da un altro dispositivo.', 'errore'); return Sala.apri(); }
     if (avvio && (d[0].versione === t.versione || t.att && d[0].salvataggio === t.att.p_salvataggio)) { sporco = true; t.versione = d[0].versione; t.att = null; memorizza(); return; }
     d[0].nome = t.nome; d[0].sala = t.sala; mettiTavolo(d[0]); avviso('Il tavolo ' + t.nome + ' è cambiato su un altro dispositivo: ho caricato la versione aggiornata.', 'errore');
   }
   async function apriTavolo(t, coperti) {                          // t = riga di "tavoli"
-    var porta = !tav && righe.length ? { righe: righe, cli: cli, sconto: sconto } : null, d = await rpc('tavolo_apri', { p_tavolo: t.id, p_coperti: coperti ? coperti.tot : 0, p_disp: DISP });
+    var porta = !tav && righe.length ? { righe: righe, cli: cli, sconto: sconto } : null, d = null;
+    if (!Rete.giu()) try { d = await rpc('tavolo_apri', { p_tavolo: t.id, p_coperti: coperti ? coperti.tot : 0, p_disp: DISP }); } catch (e) { if (!isRete(e) || !await Rete.caduta()) throw e; }
+    if (!d) { d = Rete.contoDi(t.id) || { id: nuovoId(), tavolo_id: t.id, versione: null, coperti: coperti ? coperti.tot : 0, dati: { righe: [] }, aperto_il: new Date().toISOString(), nuovo: true }; d.nome = t.nome; d.sala = (Rete.sala().sale.filter(function (s) { return s.id === t.sala_id; })[0] || {}).nome || ''; }
     if (d.occupato_da && !await chiedi('Tavolo ' + t.nome + ' in uso', d.occupato_da + ' ci sta lavorando adesso da un altro dispositivo. Se lo apri anche tu, vale l’ultima modifica salvata.', 'Apri comunque')) return false;
     if (d.occupato_da) rpc('tavolo_tieni', { p_id: d.id, p_disp: DISP, p_lascia: false }).catch(function () { /* solo un avviso */ });
-    mettiTavolo(d); if (d.nuovo && coperti && coperti.per) { mettiCoperti(coperti.per); memorizza(); disConto(); } if (porta) { righe = righe.concat(porta.righe); if (!cli) cli = porta.cli; if (!sconto) sconto = porta.sconto; memorizza(); disConto(); }
+    mettiTavolo(d); if (Rete.giu()) { sporco = true; await salvaQui(); } if (d.nuovo && coperti && coperti.per) { mettiCoperti(coperti.per); memorizza(); disConto(); } if (porta) { righe = righe.concat(porta.righe); if (!cli) cli = porta.cli; if (!sconto) sconto = porta.sconto; memorizza(); disConto(); }
     return true;
   }
   async function lasciaTavolo() {
     if (!tav) return true; if (bloccato(true)) return false; var t = tav;
     if (!righe.filter(function (y) { return !y.cop; }).length && !tav.storni.filter(serve).length) {
       var s = await scegliTra('Tavolo ' + t.nome + ' senza ordini', 'Non c’è ancora niente sul conto.', ['Libera il tavolo', 'Tienilo occupato']); if (s < 0) return false;
-      if (s === 0) { await salvaTavolo(); await rpc('tavolo_libera', { p_id: t.id, p_versione: t.versione }); nuovo(); return true; }
+      if (s === 0) { await salvaTavolo(); await liberaDb(t); nuovo(); return true; }
     } else if (daInviare().length) { var k = await scegliTra('Comanda da inviare', 'Ci sono prodotti che la cucina non ha ancora ricevuto.', ['Invia comanda', 'Più tardi']); if (k < 0) return false; if (k === 0) await inviaComanda(); }
     await salvaTavolo(); rpc('tavolo_tieni', { p_id: t.id, p_disp: DISP, p_lascia: true }).catch(function () { /* scade da solo */ }); nuovo(); return true;
   }
   function scegliTra(titolo, testo, voci) { return new Promise(function (ris) { var e = -1, v = finestra(titolo, '<p>' + esc(testo) + '</p>', [{ t: 'Indietro' }].concat(voci.map(function (x, i) { return { t: x, c: i ? 'chiaro' : '', f: function () { e = i; } }; }))); v.allaChiusura = function () { ris(e); }; }); }
   setInterval(function () {                                       // tiene il posto e si accorge se un altro dispositivo ha cambiato il conto
-    if (!tav || inviato || pagando || divisione || sporco || inSalva || tav.att || document.hidden || $('.velo')) return; var t = tav;
-    rpc('tavolo_tieni', { p_id: t.id, p_disp: DISP, p_lascia: false }).then(function (n) { if (tav === t && !sporco && !inSalva && !pagando && !inviato && !divisione && n !== t.versione) ricaricaTavolo(false); }, function () { /* al prossimo giro */ });
+    if (!tav || Rete.giu() || inviato || pagando || divisione || sporco || inSalva || tav.att || document.hidden || $('.velo')) return; var t = tav;
+    rpc('tavolo_tieni', { p_id: t.id, p_disp: DISP, p_lascia: false }).then(function (n) { if (tav === t && !sporco && !inSalva && !pagando && !inviato && !divisione && !Rete.giu() && n !== t.versione) ricaricaTavolo(false); }, function () { /* al prossimo giro */ });
   }, 20000);
   function daQuanto(d) { var m = Math.max(0, Math.floor((Date.now() - new Date(d)) / 60000)); return m < 60 ? m + ' min' : Math.floor(m / 60) + ' h ' + ('0' + m % 60).slice(-2); }
   function disTavolo() {
@@ -445,11 +509,11 @@
     if (bloccato(true)) return; conBlocco($('#liberaT'), async function () {
       var inv = righe.some(function (r) { return r.inv && !r.cop; }) || tav.storni.length || romana && romana.pagate; if (inv && !puo('annulla')) return;
       if (!await chiedi('Liberare il tavolo ' + tav.nome + '?', romana && romana.pagate ? 'Alcune quote sono già state pagate: il resto del conto viene cancellato senza scontrino.' : inv ? 'Il conto viene cancellato senza scontrino, anche se la cucina ha già ricevuto delle comande.' : 'Il conto viene cancellato.', 'Libera', true)) return;
-      await salvaTavolo(); await rpc('tavolo_libera', { p_id: tav.id, p_versione: tav.versione }); nuovo(); Sala.apri();
+      await salvaTavolo(); await liberaDb(tav); nuovo(); Sala.apri();
     });
   }
   async function spostaTavolo() {
-    if (bloccato()) return; var da = tav; await conBlocco($('#spostaT'), salvaTavolo); if (tav !== da || sporco || da.att) return;
+    if (bloccato()) return; if (Rete.giu()) return avviso('Senza rete i tavoli non si possono spostare o unire.', 'errore'); var da = tav; await conBlocco($('#spostaT'), salvaTavolo); if (tav !== da || sporco || da.att) return;
     Sala.scegli('Dove sposto il tavolo ' + da.nome + '?', da.tavolo_id, async function (t, conto) {
       if (!await chiedi(conto ? 'Unire al tavolo ' + t.nome + '?' : 'Spostare sul tavolo ' + t.nome + '?', conto ? 'I due conti diventano uno solo sul tavolo ' + t.nome + '. Il tavolo ' + da.nome + ' si libera.' : 'Il tavolo ' + da.nome + ' si libera.', conto ? 'Unisci' : 'Sposta')) return false;
       var c = righe.filter(function (r) { return r.inv && !r.cop; }).map(function (r) { return vociRiga(r, r.inv); }), d = await rpc('tavolo_sposta', { p_id: da.id, p_versione: da.versione, p_dest: t.id }); mettiTavolo(d); avviso(d.unito ? 'Tavoli uniti' : 'Tavolo spostato');
@@ -498,24 +562,25 @@
     ['Passa a Spooler Fiscale', 'Stampa da solo le ricariche PayPal', async function () { if (bloccato()) return; if (await chiedi('Passare a Spooler Fiscale?', 'Questo PC smette di fare da cassa e resta in ascolto delle ricariche PayPal. Un conto aperto resta salvato. Per tornare indietro c’è il pulsante “Torna alla cassa”.', 'Passa a Spooler')) window.CassaBridge.modo('spooler'); }, 'modo'],
     [window.CassaBridge && window.CassaBridge.windows ? 'Stampante e sito di questo PC' : 'Indirizzo del sito', '', function () { window.CassaBridge.impostazioni(); }, 'app'], null,
     ['Cambia operatore', 'Blocca la cassa e chiede il PIN', function () { if (!bloccato(true)) blocca(); }, 'oper'],
-    ['Esci', '', async function () { if (bloccato()) return; if (tav) { await lasciaTavolo(); } else if (righe.length && !await chiedi('Uscire dalla cassa?', 'Il conto aperto verrà perso. Per conservarlo, sospendilo.', 'Esci', true)) return; await sb.auth.signOut({ scope: 'local' }); togliLocale('renko_cassa_conto'); togliLocale('renko_operatore'); location.reload(); }]
+    ['Esci', '', async function () { if (bloccato() || daSpedire()) return; if (tav) { await lasciaTavolo(); if (daSpedire()) return; } else if (righe.length && !await chiedi('Uscire dalla cassa?', 'Il conto aperto verrà perso. Per conservarlo, sospendilo.', 'Esci', true)) return; await sb.auth.signOut({ scope: 'local' }); togliLocale('renko_cassa_conto'); togliLocale('renko_operatore'); togliLocale('renko_dentro'); location.reload(); }]
   ];
   /* Icone disegnate apposta, a tratto: nessun file da scaricare */
   var ICONE = { 'Impostazioni': '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/>', 'Archivi': '<path d="M4 8l8-4 8 4-8 4zM4 12l8 4 8-4M4 16l8 4 8-4"/>', 'Statistiche e chiusura': '<path d="M4 20h16M7 16v-5M12 16V6M17 16v-8"/>', 'Modifica layout': '<rect x="4" y="4" width="9" height="9" rx="2"/><rect x="16" y="4" width="4" height="4" rx="1"/><rect x="16" y="11" width="4" height="9" rx="1"/><rect x="4" y="16" width="9" height="4" rx="1"/>', 'Saldo cliente': '<rect x="3" y="6" width="18" height="13" rx="2.5"/><path d="M3 10.5h18M7 15h4"/>', 'Carica credito': '<rect x="3" y="7" width="13" height="11" rx="2.5"/><path d="M3 11h13M19 5v8M15.5 9h7"/>', 'Aggiorna prodotti': '<path d="M19 12a7 7 0 1 1-2-4.9M19 4v4h-4"/>', 'Prova stampanti': '<path d="M7 9V4h10v5M7 17H4V9h16v8h-3"/><path d="M7 14h10v6H7z"/>', 'Sblocca fiscale': '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 7.7-1.5"/>', 'Cambia fotocamera': '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.2"/>', 'Passa a Spooler Fiscale': '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6"/>', 'Cambia operatore': '<circle cx="9" cy="8" r="3.5"/><path d="M3 20c0-4 2.5-6 6-6s6 2 6 6M16 5l4 3-4 3M20 8h-5"/>', 'Esci': '<path d="M14 4H5v16h9M10 12h10M17 8.5l3.5 3.5L17 15.5"/>', altro: '<rect x="4" y="4" width="16" height="11" rx="2"/><path d="M9 20h6M12 15v5"/>' };
   var TINTA = { 'Impostazioni': '#4b5a60', 'Archivi': '#b7791f', 'Statistiche e chiusura': '#1c7c54', 'Modifica layout': '#5b3f8c', 'Saldo cliente': '#2f5fa8', 'Carica credito': '#c2571a' };
+  var CON_RETE = ['Impostazioni', 'Archivi', 'Statistiche e chiusura', 'Modifica layout', 'Saldo cliente', 'Carica credito', 'Aggiorna prodotti', 'Passa a Spooler Fiscale'];
   function icona(n) { return '<svg viewBox="0 0 24 24" aria-hidden="true">' + (ICONE[n] || ICONE.altro) + '</svg>'; }
   function menu(apri) {
     var m = $('#menu'); m.hidden = !apri; $('#bMenu').setAttribute('aria-expanded', String(apri)); if (!apri) return; var gruppo = 0, h = ['', '', ''];
     VOCI.forEach(function (x, i) {
       if (!x) { gruppo++; return; } if (x[3] === 'app' && !window.CassaBridge || x[3] === 'modo' && !(window.CassaBridge && window.CassaBridge.modo) || x[3] === 'oper' && !io.operatore || (x[3] === 'app' || x[3] === 'modo') && io.operatore && io.operatore.ruolo !== 'admin') return;
-      var no = x[3] && ['app', 'modo', 'oper'].indexOf(x[3]) < 0 && !puo(x[3], false), t = TINTA[x[0]];
-      h[gruppo] += '<button role="menuitem" data-n="' + i + '" class="' + (gruppo ? 'mVoce' : 'mTasto') + (no ? ' spento' : '') + '"><i' + (gruppo ? '' : ' style="background:' + (t || '#4b5a60') + '"') + '>' + icona(x[0]) + '</i><span>' + x[0] + (no ? '<small>Non abilitato</small>' : x[1] ? '<small>' + x[1] + '</small>' : '') + '</span></button>';
+      var no = x[3] && ['app', 'modo', 'oper'].indexOf(x[3]) < 0 && !puo(x[3], false), via = !no && Rete.giu() && CON_RETE.indexOf(x[0]) >= 0, t = TINTA[x[0]];
+      h[gruppo] += '<button role="menuitem" data-n="' + i + '" class="' + (gruppo ? 'mVoce' : 'mTasto') + (no || via ? ' spento' : '') + '"><i' + (gruppo ? '' : ' style="background:' + (t || '#4b5a60') + '"') + '>' + icona(x[0]) + '</i><span>' + x[0] + (no ? '<small>Non abilitato</small>' : via ? '<small>Serve la rete</small>' : x[1] ? '<small>' + x[1] + '</small>' : '') + '</span></button>';
     });
     var o = io.operatore; m.innerHTML = '<div class="mTesta"><i style="' + (o ? 'background:' + esc(o.colore) + ';color:' + testoSu(o.colore) : '') + '">' + esc(iniziali(io.nome || '?')) + '</i><span><b>' + esc(io.nome) + '</b><small>' + (o ? (o.ruolo === 'admin' ? 'Amministratore' : 'Cassiere') : io.ruolo === 'admin' ? 'Amministratore' : 'Operatore') + '</small></span></div><div class="mGriglia">' + h[0] + '</div><div class="mLista">' + h[1] + '</div><div class="mPiede">' + h[2] + '</div>';
     $('button', m).focus();
   }
   $('#bMenu').onclick = function (e) { e.stopPropagation(); menu($('#menu').hidden); };
-  $('#menu').onclick = function (e) { e.stopPropagation(); var b = e.target.closest('[data-n]'); if (!b) return; var x = VOCI[b.dataset.n]; menu(false); if (x[3] && ['app', 'modo', 'oper'].indexOf(x[3]) < 0 && !puo(x[3])) return; x[2](); };
+  $('#menu').onclick = function (e) { e.stopPropagation(); var b = e.target.closest('[data-n]'); if (!b) return; var x = VOCI[b.dataset.n]; menu(false); if (x[3] && ['app', 'modo', 'oper'].indexOf(x[3]) < 0 && !puo(x[3])) return; if (Rete.giu() && CON_RETE.indexOf(x[0]) >= 0) return avviso('“' + x[0] + '” torna disponibile con la rete.', 'errore'); x[2](); };
   document.addEventListener('click', function () { if (!$('#menu').hidden) menu(false); });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !$('#menu').hidden) { menu(false); $('#bMenu').focus(); } });
   function pagina(titolo, f) { $('#titoloPagina').textContent = titolo; $('#corpoPagina').innerHTML = ''; $('#pagina').hidden = false; f($('#corpoPagina')); }
@@ -528,7 +593,7 @@
     $('#qc', v).oninput = function () { clearTimeout(timer); timer = setTimeout(f, 250); }; f();
   }
   async function carica(c) {
-    if (!puo('ricarica')) return; if (await caricoSospeso()) return;
+    if (!puo('ricarica')) return; if (Rete.giu()) return avviso('Senza rete non si può caricare credito: il saldo sta nel cloud.', 'errore'); if (await caricoSospeso()) return;
     var id = nuovoId(), imp1 = 0, ric = 0, campoR = false, tentato = false, tagli = (imp.tagli || [20, 50, 100]).slice(0, 5);
     var v = finestra('Carica credito in contanti', '<div class="caricoG"><div><div class="aTesta cliC"><span>' + esc(c.nome + ' ' + c.cognome) + '<small>Badge ' + esc(c.codice) + '</small></span><span class="num"><small>Saldo</small>' + eur(c.saldo) + '</span></div><button type="button" class="visoreC" data-v="i"><small>Credito da caricare</small><b id="cI"></b></button><button type="button" class="visoreC" data-v="r"><small>Contante ricevuto</small><b id="cR"></b></button><div class="cResto" id="cX"></div><p class="prova ko" id="cE" hidden></p></div><div><div class="tasti">' + ['1', '2', '3', '4', '5', '6', '7', '8', '9', '00', '0', '⌫'].map(function (k) { return '<button type="button" data-k="' + k + '">' + k + '</button>'; }).join('') + '</div><div class="banconote" id="cT"></div></div></div>',
       [{ t: 'Annulla' }, { t: 'Carica', c: 'verde grande', f: async function () {
@@ -565,17 +630,30 @@
     if (no) return stampa(w, s, 1); if (c.fiscale === 'da_emettere') emetti(w, c).catch(function (e) { c.fiscale_msg = traduci(e); mostraFiscale(w, c); }); else mostraFiscale(w, c);
   }
   async function ultimeRicariche() {
-    try { var d = await ok(sb.from('ricariche_cassa').select('id,importo,creata_il,operatore_nome,fiscale,cliente_id,clienti(nome,cognome,codice)').order('creata_il', { ascending: false }).limit(40)); } catch (e) { return avviso(traduci(e), 'errore'); }
-    var v = finestra('Ultime ricariche in contanti', d.map(function (c) { return '<button class="scelta" data-i="' + c.id + '"><span><b>' + esc(nomeCli(c.clienti, true)) + '</b><small>' + dataOra(c.creata_il) + ' · ' + esc(c.operatore_nome) + (['da_emettere', 'in_corso', 'errore', 'incerto'].indexOf(c.fiscale) >= 0 ? ' · <b class="daFare">SCONTRINO FISCALE DA CONTROLLARE</b>' : '') + '</small></span><b>' + eur(c.importo) + '</b></button>'; }).join('') || '<p class="vuoto">Ancora nessuna ricarica dalla cassa.</p>', [{ t: 'Chiudi' }], 'larga');
-    $('.corpo', v).onclick = function (e) { var b = e.target.closest('[data-i]'); if (b) conBlocco(b, async function () { var c = await rpc('staff_ricarica', { p_conto: b.dataset.i }); if (c.fiscale === 'da_emettere') { c.fiscale = 'errore'; c.fiscale_msg = 'non ancora inviato'; } v.chiudi(); esitoCaricoVecchio(c); }); };
+    try { var d = await ok(sb.from('ricariche_cassa').select('id,importo,stato,creata_il,operatore_nome,fiscale,annullo_fiscale,cliente_id,clienti(nome,cognome,codice)').order('creata_il', { ascending: false }).limit(40)); } catch (e) { return avviso(traduci(e), 'errore'); }
+    var v = finestra('Ultime ricariche in contanti', d.map(function (c) { return '<button class="scelta" data-i="' + c.id + '"><span><b>' + esc(nomeCli(c.clienti, true)) + '</b><small>' + dataOra(c.creata_il) + ' · ' + esc(c.operatore_nome) + (c.stato === 'annullata' ? ' · ANNULLATA' : '') + (daControllare(c) ? ' · <b class="daFare">SCONTRINO FISCALE DA CONTROLLARE</b>' : annulloDaFare(c) ? ' · <b class="daFare">ANNULLO FISCALE DA STAMPARE</b>' : '') + '</small></span><b>' + eur(c.importo) + '</b></button>'; }).join('') || '<p class="vuoto">Ancora nessuna ricarica dalla cassa.</p>', [{ t: 'Chiudi' }], 'larga');
+    $('.corpo', v).onclick = function (e) { var b = e.target.closest('[data-i]'); if (b) conBlocco(b, async function () { v.chiudi(); await apriRicarica(b.dataset.i); }); };
   }
-  function esitoCaricoVecchio(c) { if (c.fiscale !== 'no') return esitoCarico(c); var s = EscPos.ricarica(c, imp), w = finestra('Ricarica di ' + eur(c.importo), '<p id="st" class="prova" hidden></p><pre class="ricevuta">' + esc(s.testo) + '</pre>', [{ t: 'Chiudi' }, { t: 'Ristampa', c: '', f: async function () { await stampa(w, s, 1); return false; } }]); }
+  function esitoCaricoVecchio(c) {
+    var s = EscPos.ricarica(c, imp), via = c.stato === 'annullata', az = [{ t: 'Chiudi' }, { t: c.fiscale === 'no' ? 'Ristampa' : 'Copia non fiscale', c: '', f: async function () { await stampa(w, s, 1); return false; } }];
+    if (puo('annulla', false)) { if (!via) az.unshift({ t: 'Annulla ricarica', c: 'rosso', f: function () { setTimeout(function () { annullaRicarica(c, aggiornaCliente); }, 0); } }); else if (annulloDaFare(c)) az.unshift({ t: 'Annullo fiscale', c: 'rosso', f: function () { setTimeout(function () { finestraAnnullo(c); }, 0); } }); }
+    var w = finestra('Ricarica di ' + eur(c.importo), (via ? '<p class="prova ko">Annullata' + (c.annullata_motivo ? ': ' + esc(c.annullata_motivo) : '') + (c.annullo_fiscale === 'emesso' ? '. Annullo fiscale emesso' + (c.annullo_rif ? ': ' + esc(c.annullo_rif) : '') : annulloDaFare(c) ? '. L’annullo fiscale NON è ancora stampato' : '') + '.</p>' : '') + '<p id="st" class="prova" hidden></p><pre class="ricevuta">' + esc(s.testo) + '</pre>', az);
+    if (c.fiscale !== 'no' && !via) mostraFiscale(w, c);
+  }
   function saldoCliente() {
     var timer, g = 0, v = finestra('Saldo cliente', '<input id="qs" placeholder="Nome, telefono, email o numero card" autocomplete="off"><div id="riss" style="margin-top:12px;min-height:220px"></div>', [{ t: 'Chiudi' }], 'larga');
     async function f() { var n = ++g; try { var d = await rpc('staff_cerca_clienti', { p_testo: $('#qs', v).value }); if (n !== g) return; $('#riss', v).innerHTML = d.map(function (c, i) { return '<button class="scelta" data-i="' + i + '"><span><b>' + esc(c.nome + ' ' + c.cognome) + '</b><small>Card ' + c.codice + ' · ' + NOMI_STATO[c.stato] + '</small></span><b>' + eur(c.saldo) + '</b></button>'; }).join('') || '<p class="vuoto">Nessun cliente trovato.</p>'; $('#riss', v).onclick = function (e) { var b = e.target.closest('[data-i]'); if (b) conBlocco(b, function () { return apri(d[b.dataset.i]); }); }; } catch (e) { $('#riss', v).innerHTML = '<p class="vuoto">' + esc(traduci(e)) + '</p>'; } }
     async function apri(c) { var m = await ok(sb.from('movimenti').select('*').eq('cliente_id', c.id).order('id', { ascending: false }).limit(15)), s = EscPos.saldo(c, m, imp), w = finestra(c.nome + ' ' + c.cognome, '<p id="st" class="prova" hidden></p><pre class="ricevuta">' + esc(s.testo) + '</pre>', [{ t: 'Chiudi' }, { t: 'Stampa', c: '', f: async function () { await stampa(w, s, 1); return false; } }]); }
     $('#qs', v).oninput = function () { clearTimeout(timer); timer = setTimeout(f, 250); }; f();
   }
-  function rete() { $('#rete').hidden = navigator.onLine; } window.addEventListener('online', rete); window.addEventListener('offline', rete); rete();
+  $('#rete').onclick = function () { Rete.dettagli(); };
+  Rete.collega({
+    salva: async function () { if (tav && sporco && !pagando && !inviato) await salvaQui(); },
+    /* Il tavolo aperto qui e' tornato nel cloud: da adesso si salva li' */
+    tavolo: function (id, v, chiuso) { if (!tav || tav.id !== id) return; if (v) { tav.versione = v; tav.att = null; tav.firme = []; salvaStato(); } else if (!chiuso) { $$('.velo').forEach(function (f) { if (f.chiudi) f.chiudi(); }); nuovo(); Sala.apri(); } },
+    cambiata: function (via) { if (via) { if (tav && !inviato && !divisione) { sporco = true; salvaQui().catch(function (e) { avviso(traduci(e), 'errore'); }); } } else { if (tav && sporco) pianifica(); inviaEsiti(); if (!righe.length && !tav && !pagando) catalogo().then(disegna, function () { /* al prossimo giro */ }); contaSospesi(); } if ($('#app').hidden) return; disConto(); if (Sala.aperta()) Sala.apri(); }
+  });
+  if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('sw.js').catch(function (e) { console.warn('Copia per lavorare senza rete non creata: ' + e.message); });
+  setInterval(function () { if (Sala.ci() && !Rete.giu() && !document.hidden && !Sala.aperta() && !$('#app').hidden) Sala.fotografa(); }, 30000);
   setInterval(function () { if (!$('#app').hidden && !righe.length && !document.hidden && !$('.velo') && $('#pagina').hidden && $('#menu').hidden && !tav && !$('#app').classList.contains('modificaLayout')) catalogo().then(disegna, function () { /* riprova dopo */ }); }, 300000);
 })();

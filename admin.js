@@ -1,7 +1,7 @@
 /* Amministrazione */
 (function () {
   var V = $('#vista'), imp = {}, scheda = 'panoramica', giro = 0;
-  var SCHEDE = [['panoramica', 'Panoramica'], ['clienti', 'Clienti'], ['movimenti', 'Movimenti'], ['paypal', 'Ricariche PayPal'], ['conti', 'Conti'], ['archivi', 'Archivi'], ['statistiche', 'Statistiche'], ['impostazioni', 'Impostazioni']];
+  var SCHEDE = [['panoramica', 'Panoramica'], ['clienti', 'Clienti'], ['movimenti', 'Movimenti'], ['ricariche', 'Ricariche'], ['conti', 'Conti'], ['archivi', 'Archivi'], ['statistiche', 'Statistiche'], ['impostazioni', 'Impostazioni']];
   /* Aperto dalla cassa: se l'operatore e' amministratore entra subito, altrimenti serve un accesso
      amministratore che vale solo per questa visita, senza scollegare la cassa */
   var daCassa = /[?&]da=cassa/.test(location.search), temporanea = false;
@@ -41,7 +41,7 @@
         '<div class="numeri">' + [['Speso con card', eur(-(t.spesa || 0) - (t.storno || 0))], ['Conti', d.conti], ['Ricariche PayPal', eur(t.ricarica_paypal)], ['Ricariche contanti', eur(t.ricarica_contanti)], ['Credito totale dei clienti', eur(d.credito_clienti)], ['Clienti attivi', d.clienti_attivi]].map(function (x) { return '<div><span>' + x[0] + '</span><strong>' + x[1] + '</strong></div>'; }).join('') + '</div><h2>Prodotti venduti</h2>' +
         tabella(['Prodotto', '>Quantità', '>Totale'], d.prodotti.map(function (p) { return '<tr><td>' + esc(p.nome) + '</td><td class="num">' + p.qta + '</td><td class="num">' + eur(p.totale) + '</td></tr>'; }), 'Nessuna vendita nel periodo.');
       $('#vai').onclick = function () { conBlocco(this, function () { return VISTE.panoramica(vivo, $('#dal').value, $('#al').value); }); };
-      if ($('#att')) $('#att').onclick = function () { filtroClienti = 'in_attesa'; apri('clienti'); }; if ($('#pp')) $('#pp').onclick = function () { apri('paypal'); };
+      if ($('#att')) $('#att').onclick = function () { filtroClienti = 'in_attesa'; apri('clienti'); }; if ($('#pp')) $('#pp').onclick = function () { VISTE.ricariche.tipo = 'paypal'; apri('ricariche'); };
     },
     clienti: async function (vivo) {
       V.innerHTML = '<div class="testata"><h1>Clienti</h1><input id="q" placeholder="Nome, telefono, email, n. card"><select id="st" aria-label="Stato"><option value="">Tutti</option><option value="in_attesa">In attesa</option><option value="attivo">Attivi</option><option value="bloccato">Bloccati</option></select><button class="btn" id="nuovo">Nuovo cliente</button></div><div id="el"></div>';
@@ -61,16 +61,21 @@
         var q = sb.from('movimenti').select('*,clienti(nome,cognome,codice)').order('id', { ascending: false }); return $('#ti').value ? q.eq('tipo', $('#ti').value) : q;
       }, ['Data', 'Cliente', 'Tipo', '>Importo', '>Saldo dopo', 'Nota'], function (m) { return '<tr><td>' + dataOra(m.creato_il) + '</td><td>' + esc(nomeCli(m.clienti, true)) + '</td><td>' + NOMI_TIPO[m.tipo] + '</td><td class="num ' + (m.importo > 0 ? 'piu' : 'meno') + '">' + (m.importo > 0 ? '+' : '') + eur(m.importo) + '</td><td class="num">' + eur(m.saldo_dopo) + '</td><td>' + esc(m.nota) + '</td></tr>'; }, 'creato_il');
     },
-    paypal: async function (vivo) {
-      await elenco(vivo, 'Ricariche PayPal', '', function () { return sb.from('ricariche_paypal').select('*,clienti(nome,cognome,codice)').order('creata_il', { ascending: false }); },
+    ricariche: async function (vivo) {
+      var tipo = VISTE.ricariche.tipo || 'contanti', menuR = '<select id="ricT" aria-label="Tipo di ricarica"><option value="contanti">In contanti dalla cassa</option><option value="paypal"' + (tipo === 'paypal' ? ' selected' : '') + '>PayPal</option></select>';
+      function cambia() { $('#ricT').onchange = function () { VISTE.ricariche.tipo = this.value; apri('ricariche'); }; }
+      if (tipo === 'contanti') return elenco(vivo, 'Ricariche', menuR, function () { return sb.from('ricariche_cassa').select('*,clienti(nome,cognome,codice)').order('creata_il', { ascending: false }); },
+        ['Data', 'Cliente', '>Importo', '>Saldo dopo', 'Operatore', 'Stato', 'Scontrino', ''], function (r) { return '<tr><td>' + dataOra(r.creata_il) + '</td><td>' + esc(nomeCli(r.clienti, true)) + '</td><td class="num">' + eur(r.importo) + '</td><td class="num">' + eur(r.saldo_dopo) + '</td><td>' + esc(r.operatore_nome) + '</td><td>' + (r.stato === 'annullata' ? et('annullato', 'Annullata') + (r.annullata_motivo ? '<br><small>' + esc(r.annullata_motivo) + '</small>' : '') : et('pagata', 'Caricata')) + '</td><td>' + statoFiscale(r) + '</td><td>' + (r.stato === 'valida' ? '<button class="btn piccolo chiaro" data-ann="' + r.id + '">Annulla</button>' : annulloDaFare(r) ? '<button class="btn piccolo" data-doc="' + r.id + '">Annullo fiscale</button>' : '') + '</td></tr>'; }, 'creata_il',
+        function (b, ric) { conBlocco(b, async function () { var c = await rpc('staff_ricarica', { p_conto: b.dataset.ann || b.dataset.doc }); if (b.dataset.ann) annullaRicarica(c, ric); else finestraAnnullo(c, ric); }); }, cambia);
+      await elenco(vivo, 'Ricariche', menuR, function () { return sb.from('ricariche_paypal').select('*,clienti(nome,cognome,codice)').order('creata_il', { ascending: false }); },
         ['Data', 'Cliente', '>Importo', 'Stato', 'Transazione PayPal', 'Scontrino', ''], function (r) { return '<tr><td>' + dataOra(r.creata_il) + '</td><td>' + esc(r.clienti.nome + ' ' + r.clienti.cognome) + ' (' + r.clienti.codice + ')</td><td class="num">' + eur(r.importo) + '</td><td>' + et(r.stato, { creata: 'Non completata', in_verifica: 'In verifica', pagata: 'Pagata', errore: 'Da controllare' }[r.stato]) + (r.ambiente === 'sandbox' ? ' ' + et('', 'prova') : '') + (r.errore ? '<br><small>' + esc(r.errore) + '</small>' : '') + '</td><td>' + esc(r.capture_id || '—') + '</td><td>' + statoScontrino(r) + '</td><td>' + azioniScontrino(r, { ruolo: 'admin' }) + (r.stato !== 'pagata' ? '<button class="btn piccolo chiaro" data-v="' + r.id + '">Verifica</button>' : '') + '</td></tr>'; }, 'creata_il',
-        function (b, ric) { if (b.dataset.az) scontrinoAzione(b, ric); if (b.dataset.v) conBlocco(b, async function () { var s = await rpc('admin_paypal_verifica', { p_ric: b.dataset.v }); avviso(s === 'pagata' ? 'Pagata: credito accreditato' : 'PayPal non risulta incassato'); await ric(); }); });
+        function (b, ric) { if (b.dataset.az) scontrinoAzione(b, ric); if (b.dataset.v) conBlocco(b, async function () { var s = await rpc('admin_paypal_verifica', { p_ric: b.dataset.v }); avviso(s === 'pagata' ? 'Pagata: credito accreditato' : 'PayPal non risulta incassato'); await ric(); }); }, cambia);
     },
     conti: async function (vivo) {
-      await elenco(vivo, 'Conti', '', function () { return sb.from('conti').select('*,clienti(nome,cognome,codice)').order('creato_il', { ascending: false }); }, ['N.', 'Data', 'Cliente', 'Operatore', 'Stato', '>Totale', ''], function (c) { return '<tr><td>' + c.numero + '</td><td>' + dataOra(c.creato_il) + '</td><td>' + esc(nomeCli(c.clienti, true)) + '</td><td>' + esc(c.operatore_nome) + '</td><td>' + et(c.stato, c.stato === 'pagato' ? 'Pagato' : 'Annullato') + '</td><td class="num">' + eur(c.totale) + '</td><td><button class="btn piccolo chiaro" data-c="' + c.id + '">Apri</button></td></tr>'; }, 'creato_il',
+      await elenco(vivo, 'Conti', '', function () { return sb.from('conti').select('*,clienti(nome,cognome,codice)').order('creato_il', { ascending: false }); }, ['N.', 'Data', 'Cliente', 'Operatore', 'Stato', 'Scontrino', '>Totale', ''], function (c) { return '<tr><td>' + c.numero + '</td><td>' + dataOra(c.creato_il) + '</td><td>' + esc(nomeCli(c.clienti, true)) + '</td><td>' + esc(c.operatore_nome) + '</td><td>' + et(c.stato, c.stato === 'pagato' ? 'Pagato' : 'Annullato') + (c.fuori_rete ? ' ' + et('', 'senza rete') : '') + (c.nota_sistema ? '<br><small>' + esc(c.nota_sistema) + '</small>' : '') + '</td><td>' + statoFiscale(c) + '</td><td class="num">' + eur(c.totale) + '</td><td><button class="btn piccolo chiaro" data-c="' + c.id + '">Apri</button></td></tr>'; }, 'creato_il',
         function (b, ric) { conBlocco(b, async function () {
           var c = await rpc('staff_conto', { p_conto: b.dataset.c }), az = [{ t: 'Chiudi' }];
-          if (c.stato === 'pagato') az.unshift({ t: 'Annulla conto', c: 'rosso', f: function () { setTimeout(function () { annullaConto(c, ric); }, 0); } });
+          if (c.stato === 'pagato') az.unshift({ t: 'Annulla conto', c: 'rosso', f: function () { setTimeout(function () { annullaConto(c, ric); }, 0); } }); else if (annulloDaFare(c)) az.push({ t: 'Annullo fiscale', c: '', f: function () { setTimeout(function () { finestraAnnullo(c, ric); }, 0); } });
           finestra('Conto n. ' + c.numero, '<p>' + (c.cliente ? esc(c.cliente) + ' · ' : '') + dataOra(c.creato_il) + '</p><ul class="elenco">' + c.righe.map(function (r) { return '<li><span>' + r.qta + ' × ' + esc(r.nome) + (r.varianti || r.nota ? '<small>' + esc([r.varianti, r.nota].filter(Boolean).join(' · ')) + '</small>' : '') + '</span><b>' + eur(r.totale) + '</b></li>'; }).join('') + (Number(c.sconto) ? '<li><span>Sconto</span><b>−' + eur(c.sconto) + '</b></li>' : '') + '<li><b>Totale</b><b>' + eur(c.totale) + '</b></li>' + c.pagamenti.map(function (p) { return '<li><span>' + esc(p.nome) + '</span><span>' + eur(p.importo) + '</span></li>'; }).join('') + '</ul>', az);
         }); });
     },
@@ -125,9 +130,14 @@
     }
   }, filtroClienti = '';
 
-  async function elenco(vivo, titolo, filtri, query, colonne, riga, campoData, azione) {
+  /* In una parola com'e' andata sulla fiscale, annullo compreso */
+  function statoFiscale(c) {
+    if ((c.stato === 'annullato' || c.stato === 'annullata') && c.fiscale === 'emesso') return c.annullo_fiscale === 'emesso' ? et('annullato', 'Annullo emesso') + (c.annullo_rif ? '<br><small>' + esc(c.annullo_rif) + '</small>' : '') : et('errore', 'Annullo da stampare');
+    if (c.fiscale === 'no' || c.fiscale !== 'emesso' && c.stato !== 'pagato' && c.stato !== 'valida') return '—'; return c.fiscale === 'emesso' ? et('pagata', 'Emesso') + (c.fiscale_rif ? '<br><small>' + esc(c.fiscale_rif) + '</small>' : '') : et('errore', 'Da controllare');
+  }
+  async function elenco(vivo, titolo, filtri, query, colonne, riga, campoData, azione, pronto) {
     var oggi = new Date(), d0 = new Date(); d0.setDate(d0.getDate() - 30); var pag = 0;
-    V.innerHTML = '<div class="testata"><h1>' + titolo + '</h1>' + filtri + '<input type="date" id="dal" aria-label="Dal" value="' + giorno(d0) + '"><input type="date" id="al" aria-label="Al" value="' + giorno(oggi) + '"></div><div id="el"></div>';
+    V.innerHTML = '<div class="testata"><h1>' + titolo + '</h1>' + filtri + '<input type="date" id="dal" aria-label="Dal" value="' + giorno(d0) + '"><input type="date" id="al" aria-label="Al" value="' + giorno(oggi) + '"><button class="btn chiaro" id="agg">Aggiorna</button></div><div id="el"></div>'; $('#agg').onclick = function () { conBlocco(this, carica); };
     async function carica() {
       var q = query(); if ($('#dal').value) q = q.gte(campoData, inizio($('#dal').value)); if ($('#al').value) q = q.lt(campoData, fineGiorno($('#al').value));
       var d = await ok(q.range(pag * 100, pag * 100 + 100)); if (!vivo()) return; var altri = d.length > 100; d = d.slice(0, 100);
@@ -136,7 +146,10 @@
       $('#el .tab').onclick = function (e) { var b = e.target.closest('button'); if (b && azione) azione(b, carica); };
     }
     function agg() { carica().catch(function (e) { avviso(traduci(e), 'errore'); }); }
-    $$('.testata select,.testata input', V).forEach(function (x) { x.onchange = function () { pag = 0; agg(); }; }); await carica();
+    $$('.testata select,.testata input', V).forEach(function (x) { x.onchange = function () { pag = 0; agg(); }; }); if (pronto) pronto();
+    /* La lista resta aggiornata da sola: un movimento fatto in cassa compare qui senza ricaricare la pagina */
+    var ogg = giorno(new Date()), tic = setInterval(function () { if (!vivo() || !$('#el')) return clearInterval(tic); if (document.hidden || pag || $('.velo')) return; if (giorno(new Date()) !== ogg && $('#al').value === ogg) { ogg = giorno(new Date()); $('#al').value = ogg; } carica().catch(function () { /* al prossimo giro */ }); }, 10000);
+    await carica();
   }
   var TINTE_OP = ['#0f4c5c', '#1c7c54', '#b7791f', '#c2571a', '#b3322b', '#9c2f63', '#5b3f8c', '#2f5fa8'];
   function operatore(o, tuttiOp) {
