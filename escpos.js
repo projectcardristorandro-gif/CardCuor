@@ -40,6 +40,13 @@ var EscPos = (function () {
     if (i.scontrino_piede) { p.linea(); p.riga(i.scontrino_piede, { centro: true }); }
     return p.fine();
   }
+  /* Preconto: solo promemoria, prima del pagamento */
+  function preconto(righe, sconto, totale, cliente, i) {
+    var p = crea(Number(i.stampante_colonne) || 48); p.riga(i.nome_negozio, { centro: true, grande: true }); if (i.scontrino_testa) p.riga(i.scontrino_testa, { centro: true });
+    p.riga('PRECONTO', { centro: true, forte: true }); p.riga(dataOra(new Date()).replace(',', ''), { centro: true }); p.linea();
+    righe.forEach(function (r) { p.coppia(r.qta + ' x ' + r.nome, num(r.prezzo * r.qta)); if (r.dett) p.riga('    ' + r.dett); }); p.linea();
+    if (sconto) p.coppia('Sconto', '-' + num(sconto)); p.coppia('TOTALE EUR', num(totale), { grande: true }); if (cliente) p.riga(cliente); p.linea(); p.riga('DOCUMENTO NON FISCALE', { centro: true }); return p.fine();
+  }
   function comanda(c, righe, st, copia) {
     var p = crea(Number(st.colonne) || 48); p.riga(st.nome, { centro: true, grande: true }); if (copia) p.riga('*** RISTAMPA ***', { centro: true, forte: true });
     p.coppia('Conto n. ' + c.numero, dataOra(c.creato_il).slice(-5), { forte: true }); p.riga(c.cliente + (c.operatore ? ' - ' + c.operatore : '')); p.linea();
@@ -73,5 +80,17 @@ var EscPos = (function () {
     return new Promise(function (si, no) { var id = 's' + (++n); attese[id] = { si: si, no: no, t: setTimeout(function () { window.__stampaEsito(id, false, 'La stampante non risponde'); }, 20000) }; if (window.CassaBridge.windows) window.CassaBridge.stampa(id, i.stampante_ip, Number(i.stampante_porta), btoa(s), !i.comanda); else window.CassaBridge.stampa(id, i.stampante_ip, Number(i.stampante_porta), btoa(s)); });
   }
   function conStampante(s) { return { stampante_ip: s.ip, stampante_porta: s.porta, stampante_colonne: s.colonne, nome_negozio: s.nome, comanda: true }; }
-  return { pronto: pronto, manca: function () { return MANCA; }, comanda: comanda, saldo: saldo, statistiche: statistiche, conStampante: conStampante, conto: conto, prova: prova, stampa: stampa };
+  /* Fiscale: l'app parla con il registratore e risponde {esito, messaggio, rif}. Non va mai in errore. */
+  var attF = {};
+  window.__fiscaleEsito = function (id, r) { var a = attF[id]; if (!a) return; delete attF[id]; clearTimeout(a.t); a.si(r); };
+  function fiscale(lavoro) {
+    return new Promise(function (si) {
+      if (!window.CassaBridge) return si({ esito: 'errore', messaggio: 'la fiscale stampa solo dall’app Renko Card Cassa', rif: '' });
+      if (!window.CassaBridge.fiscale) return si({ esito: 'errore', messaggio: 'questa versione dell’app non stampa sulla fiscale: aggiornala', rif: '' });
+      var id = 'f' + (++n); attF[id] = { si: si, t: setTimeout(function () { window.__fiscaleEsito(id, { esito: 'incerto', messaggio: 'La fiscale non ha risposto in tempo. Guarda se lo scontrino è uscito', rif: '' }); }, lavoro.azione === 'chiusura' ? 260000 : 150000) };
+      window.CassaBridge.fiscale(id, JSON.stringify(lavoro));
+    });
+  }
+  function fiscaleComando(azione, i) { return fiscale({ azione: azione, protocollo: i.fiscale_protocollo, ip: i.fiscale_ip, porta: i.fiscale_porta }); }
+  return { fiscale: fiscale, fiscaleComando: fiscaleComando, preconto: preconto, pronto: pronto, manca: function () { return MANCA; }, comanda: comanda, saldo: saldo, statistiche: statistiche, conStampante: conStampante, conto: conto, prova: prova, stampa: stampa };
 })();

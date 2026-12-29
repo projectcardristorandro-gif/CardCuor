@@ -1,5 +1,5 @@
-/* Renko Card 1.1.2 - funzioni comuni */
-var VERSIONE = '1.1.2';
+/* Renko Card 1.2.0 - funzioni comuni */
+var VERSIONE = '1.2.0';
 var sb = null;
 function $(s, r) { return (r || document).querySelector(s); }
 function $$(s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); }
@@ -135,6 +135,6 @@ function frecce(i, n) { return '<button class="btn piccolo chiaro" data-su="' + 
 async function tutti(tab) { var o = [], d; do { d = await ok(sb.from(tab).select('*').order('ordine').order('nome').range(o.length, o.length + 999)); o = o.concat(d); } while (d.length === 1000); return o; }
 /* Annullo di un conto, usato da admin e cassa */
 function annullaConto(c, poi) {
-  finestra('Annullare il conto n. ' + c.numero + '?', '<p>' + esc(c.cliente) + ' riavrà <b>' + eur(c.totale) + '</b> sulla card.</p>' + campo('Motivo', 'motivo', '', 'maxlength="200"'), [{ t: 'Indietro' }, { t: 'Annulla conto', c: 'rosso', f: async function (v) {
+  finestra('Annullare il conto n. ' + c.numero + '?', '<p>' + esc(c.cliente) + ' riavrà <b>' + eur(c.totale) + '</b> sulla card.</p>' + (c.fiscale === 'emesso' ? '<p class="prova ko">Lo scontrino fiscale' + (c.fiscale_rif ? ' (' + esc(c.fiscale_rif) + ')' : '') + ' è già uscito: fai anche l’annullo sul registratore.</p>' : c.fiscale === 'in_corso' || c.fiscale === 'incerto' ? '<p class="prova ko">Prima controlla se lo scontrino fiscale è uscito.</p>' : '') + campo('Motivo', 'motivo', '', 'maxlength="200"'), [{ t: 'Indietro' }, { t: 'Annulla conto', c: 'rosso', f: async function (v) {
     var m = val(v, 'motivo').trim(); if (!m) { avviso('Scrivi il motivo dell’annullo.', 'errore'); return false; } await rpc('admin_annulla_conto', { p_conto: c.id, p_motivo: m }); avviso('Conto annullato, credito restituito'); if (poi) poi(); } }]);
 }
