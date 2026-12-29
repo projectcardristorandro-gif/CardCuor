@@ -32,7 +32,14 @@ var Statistiche = (function () {
     if ($('#xF')) { $('#xF').onclick = function () { conBlocco(this, function () { return manda('lettura'); }); }; $('#zF').onclick = chiudiFiscale; }
     if ($('#dal')) { $('#dal').onchange = $('#al').onchange = function () { if (!$('#dal').value || !$('#al').value) return; dal = $('#dal').value; al = $('#al').value; if (al < dal) al = dal; carica(); }; }
     $('#stampa').onclick = function () { stampa(D, { titolo: corso ? 'LETTURA' : 'STATISTICHE', sotto: corso ? 'La giornata resta aperta' : '', periodo: etichetta() }); };
+    var pie = $('#stampa'), sf = document.createElement('button'); sf.className = 'btn chiaro'; sf.textContent = 'Salva file'; pie.parentNode.insertBefore(sf, pie); sf.onclick = esporta;
     if (corso) $('#chiudi').onclick = chiudi;
+  }
+  /* Foglio leggibile da Excel: venduto per prodotto, pagamenti e IVA del periodo a video */
+  function esporta() {
+    function c(x) { return '"' + String(x === null || x === undefined ? '' : x).replace(/"/g, '""').replace(/^([=+@-])/, "'$1") + '"'; } function n(x) { return Number(x || 0).toFixed(2).replace('.', ','); }
+    var r = [['Totale venduto', '', '', n(D.totale)], ['Conti', '', D.conti, ''], [], ['Prodotto', 'Categoria', 'Quantità', 'Totale']].concat(D.prodotti.map(function (p) { return [p.nome, p.categoria, p.qta, n(p.totale)]; }), [[], ['Pagamento', '', 'Numero', 'Totale']], D.pagamenti.map(function (p) { return [p.nome, '', p.qta, n(p.totale)]; }), [[], ['IVA', 'Imponibile', 'Imposta', 'Totale']], D.iva.map(function (x) { return [x.nome, n(x.imponibile), n(x.imposta), n(x.totale)]; }));
+    salvaFile('statistiche-' + giorno(new Date()) + '.csv', '\ufeff' + r.map(function (x) { return x.map(c).join(';'); }).join('\r\n'), 'text/csv');
   }
   function fiscale() { return imp.fiscale_protocollo && imp.fiscale_protocollo !== 'nessuna' && window.CassaBridge && window.CassaBridge.fiscale; }
   function daFare() { return D.fiscali_da_fare ? '<p class="prova ko">Ci sono ' + D.fiscali_da_fare + ' documenti fiscali da emettere o da controllare: li trovi in Ultimi conti.</p>' : ''; }

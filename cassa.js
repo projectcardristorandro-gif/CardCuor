@@ -6,9 +6,24 @@
   if (!DISP) { DISP = nuovoId(); salvaLocale('renko_dispositivo', DISP); }
   if (!avvia({}, true)) return;
   entra();
+  /* Si parte subito con quello che c'e' sul dispositivo, poi si controlla con il cloud mentre la cassa e' gia' usabile */
+  var svelto = false;
+  async function subito() {
+    if (svelto || !leggiLocale('renko_dentro') || !Rete.possibile()) return false; svelto = true; var g = leggiLocale('renko_operatore'); io = Rete.preso('cat').io; usa(Rete.preso('cat').r); Rete.collega({ dentro: true });
+    $('#accesso').innerHTML = ''; if (io.operatori && !(io.operatore && g && g !== 'nessuno')) blocca(); else mostraCassa().catch(function (e) { avviso(traduci(e), 'errore'); }); return true;
+  }
+  async function verifica() {
+    try {
+      if (!await Rete.prova()) { if (!await Rete.caduta()) setTimeout(verifica, 5000); return; }
+      var s = (await sb.auth.getSession()).data.session; if (!s) { if (await Rete.caduta()) return; togliLocale('renko_dentro'); return location.reload(); }
+      var r = await rpc('mio_profilo'); if (!r || !r.operatori && leggiLocale('renko_operatore')) { if (!r) { togliLocale('renko_dentro'); await sb.auth.signOut({ scope: 'local' }); } togliLocale('renko_operatore'); return location.reload(); }
+      var chiuso = !!$('#blocco'); if (!chiuso) { io = r; ricordaIo(); } await catalogo(); if (Rete.daInviare()) Rete.torna(); else Rete.pulisci(); presentati();
+      if (r.operatori && !r.operatore && !$('#blocco')) { if (!pagando && !inviato) blocca(); } else if (!$('#app').hidden && !$('#app').classList.contains('modificaLayout')) disegna();
+    } catch (e) { if (isRete(e) || !e.code) { if (!await Rete.caduta()) setTimeout(verifica, 5000); } else avviso(traduci(e), 'errore'); }
+  }
   async function entra() {
     try {
-      await Rete.pronta();
+      await Rete.pronta(); if (await subito()) return verifica();
       /* All'avvio senza rete si parte da quello che c'e' sul dispositivo */
       if (leggiLocale('renko_dentro') && Rete.possibile() && !await Rete.prova()) { Rete.collega({ dentro: true }); Rete.stacca(); io = Rete.preso('cat').io; if (io.operatori && !(io.operatore && leggiLocale('renko_operatore') && leggiLocale('renko_operatore') !== 'nessuno')) { await catalogo(); $('#accesso').innerHTML = ''; return blocca(); } }
       if (Rete.giu()) { if (!io.permessi.length && !io.nome) io = Rete.preso('cat').io; await catalogo(); return mostraCassa(); }
@@ -26,12 +41,13 @@
   function chiediNome() { if ($('#blocco') || $('.velo')) return setTimeout(chiediNome, 1500); Lan.finestraNome(Lan.uno(Lan.mio), null, true); }
   setInterval(presentati, 300000); window.addEventListener('online', function () { setTimeout(presentati, 4000); });
   async function mostraCassa() { $('#accesso').innerHTML = ''; $('#app').hidden = false; Rete.collega({ dentro: true }); ripristina(); disegna(); if (tav && !inviato) await ricaricaTavolo(true); else if (!tav && !righe.length && !inviato && imp.apri_sala) Sala.apri(); }
+  function usa(r) {
+    Sala.ci(r[6].length > 0); aliq = r[7]; imp = r[0]; cate = r[1].filter(function (c) { return c.attiva; }); prod = r[2].filter(function (p) { return p.attivo && cate.some(function (c) { return c.id === p.categoria_id; }); }); vari = r[3].filter(function (x) { return x.attiva; }); stam = r[4]; metodi = r[5].filter(function (x) { return x.attivo; });
+    applicaColore(imp.colore); $('#negozio').textContent = imp.nome_negozio; layout = imp.layout || {}; applicaLayout(); if (!cate.some(function (c) { return c.id === catSel; })) catSel = cate.length ? cate[0].id : null;
+  }
   async function catalogo() {
-    var r = Rete.giu() ? Rete.preso('cat').r : await Promise.all([ok(sb.from('impostazioni').select('*').eq('id', 1).single()), tutti('categorie'), tutti('prodotti'), tutti('varianti'), tutti('stampanti'), tutti('pagamenti'), ok(sb.from('tavoli').select('id').limit(1)), tutti('aliquote'), tutti('operatori')]); Sala.ci(r[6].length > 0); aliq = r[7];
+    var r = Rete.giu() ? Rete.preso('cat').r : await Promise.all([ok(sb.from('impostazioni').select('*').eq('id', 1).single()), tutti('categorie'), tutti('prodotti'), tutti('varianti'), tutti('stampanti'), tutti('pagamenti'), ok(sb.from('tavoli').select('id').limit(1)), tutti('aliquote'), tutti('operatori')]); usa(r);
     if (!Rete.giu()) { Rete.tieni('cat', { r: r, io: io }); if (r[6].length) Sala.fotografa(); }
-    imp = r[0]; cate = r[1].filter(function (c) { return c.attiva; }); prod = r[2].filter(function (p) { return p.attivo && cate.some(function (c) { return c.id === p.categoria_id; }); }); vari = r[3].filter(function (x) { return x.attiva; }); stam = r[4]; metodi = r[5].filter(function (x) { return x.attivo; });
-    applicaColore(imp.colore); $('#negozio').textContent = imp.nome_negozio; layout = imp.layout || {}; applicaLayout();
-    if (!cate.some(function (c) { return c.id === catSel; })) catSel = cate.length ? cate[0].id : null;
     if (!inviato) allinea(); contaSospesi(); inviaEsiti();
   }
   /* Riporta nel conto aperto i prezzi e le varianti attuali */
@@ -52,7 +68,7 @@
     if (io.operatore) { if (tav) try { await salvaTavolo(); } catch (e) { /* si salva piu' tardi */ } var chiEsce = io.operatore.id; if (Rete.giu()) Rete.conserva(chiEsce, leggiLocale('renko_operatore')); else { Rete.dimentica(chiEsce); try { await rpc('operatore_esci'); } catch (e) { /* scade da solo */ } } }
     salvaLocale('renko_operatore', 'nessuno'); io = { permessi: [], nome: '', operatori: true }; ricordaIo(); elencoOp();
     async function elencoOp() {
-      var l; try { l = (Rete.giu() ? Rete.preso('cat').r[8] : await tutti('operatori')).filter(function (o) { return o.attivo; }); } catch (e) { $('#bScelta', v).innerHTML = '<p>' + esc(traduci(e)) + '</p><button class="btn">Riprova</button>'; $('#bScelta .btn', v).onclick = elencoOp; return; }
+      var l; try { l = (Rete.preso('cat') ? Rete.preso('cat').r[8] : await tutti('operatori')).filter(function (o) { return o.attivo; }); } catch (e) { $('#bScelta', v).innerHTML = '<p>' + esc(traduci(e)) + '</p><button class="btn">Riprova</button>'; $('#bScelta .btn', v).onclick = elencoOp; return; }
       if (!l.length) { togliLocale('renko_operatore'); v.remove(); return entra(); }
       $('#bScelta', v).innerHTML = '<p>Chi sta lavorando?</p><div class="opGriglia">' + l.map(function (o, i) { return '<button data-o="' + i + '"><i style="background:' + esc(o.colore) + ';color:' + testoSu(o.colore) + '">' + esc(iniziali(o.nome)) + '</i><b>' + esc(o.nome) + '</b><small>' + (o.ruolo === 'admin' ? 'Amministratore' : 'Cassiere') + '</small></button>'; }).join('') + '</div><button class="testo" id="opAcc">Scollega questo dispositivo</button>';
       $('.opGriglia', v).onclick = function (e) { var b = e.target.closest('[data-o]'); if (!b) return; var o = l[b.dataset.o]; if (o.con_pin) pin(o); else conBlocco(b, function () { return prova(o, ''); }); };
@@ -68,7 +84,7 @@
     async function prova(o, c) {
       var x = null; if (!Rete.giu()) try { x = await rpc('operatore_entra', { p_id: o.id, p_pin: c }); } catch (e) { if (!isRete(e) || !await Rete.caduta()) throw e; }
       if (x) { if (!x.ok) return x.messaggio; salvaLocale('renko_operatore', x.gettone); Rete.ricordaPin(o.id, c).catch(function () { /* entrera' con la rete */ }); } else { var no = await Rete.entra(o, c); if (no) return no; }
-      clearInterval(tic); ultimoTocco = Date.now(); v.id = 'bloccoVia'; setTimeout(function () { v.remove(); }, 260); if (!x) { io = ioDi(o); if ($('#app').hidden) { ricordaIo(); return mostraCassa(); } } else { if ($('#app').hidden) return entra(); io = await rpc('mio_profilo'); } ricordaIo(); disegna(); if (Sala.aperta()) Sala.apri();
+      clearInterval(tic); ultimoTocco = Date.now(); v.id = 'bloccoVia'; setTimeout(function () { v.remove(); }, 260); if (!x) { io = ioDi(o); if ($('#app').hidden) { ricordaIo(); return mostraCassa(); } } else { if ($('#app').hidden && !Rete.preso('cat')) return entra(); io = await rpc('mio_profilo'); } ricordaIo(); if ($('#app').hidden) return mostraCassa(); disegna(); if (Sala.aperta()) Sala.apri();
     }
     function ioDi(o) { var tutto = o.ruolo === 'admin'; return { account: Rete.preso('cat').io.account, ruolo: tutto ? 'admin' : 'cassa', nome: o.nome, operatori: true, operatore: { id: o.id, nome: o.nome, ruolo: o.ruolo, colore: o.colore }, permessi: tutto ? Object.keys(PERMESSI_OP) : o.permessi }; }
   }
@@ -354,7 +370,7 @@
   }
   function mostraFiscale(v, c) {
     var st = $('#st', v), b = [], t = c.fiscale_msg || ''; st.hidden = false;
-    if (!document.body.contains(v) && c.fiscale !== 'emesso') avviso((c.ricarica ? 'Ricarica di ' + c.cliente + ': scontrino fiscale da controllare in Carica credito, Ultime ricariche.' : 'Conto n. ' + c.numero + ': scontrino fiscale da controllare in Ultimi conti.'), 'errore');
+    if (!document.body.contains(v) && c.fiscale !== 'emesso') avviso((c.ricarica ? 'Ricarica di ' + c.cliente + ': scontrino fiscale da controllare in Carica credito, Ultime ricariche.' : 'Conto n. ' + c.numero + ': scontrino fiscale da controllare in Ultimi conti.'), 'errore'); if (c.fiscale !== 'emesso' && document.hidden) avvisoTablet('Scontrino fiscale da controllare', (c.ricarica ? 'Ricarica di ' + c.cliente : 'Conto n. ' + c.numero) + (t ? ': ' + t : ''));
     if (c.fiscale === 'emesso') { st.className = 'prova bene'; st.textContent = t ? t + (docN(c.fiscale_rif) ? '. ' + docN(c.fiscale_rif) : '') : 'Scontrino fiscale emesso' + (c.fiscale_rif ? ': ' + c.fiscale_rif : '') + '.'; if (/^Inviato senza conferma/.test(t) && puo('annulla', false)) b.push(['Non è uscito', no]); }
     else if (c.fiscale === 'incerto' || c.fiscale === 'in_corso') { st.className = 'prova ko'; st.textContent = (t || 'Non so se lo scontrino fiscale è uscito. Guarda la fiscale') + '.'; b.push(['È uscito', function () { return registraEsito(c, { esito: 'emesso', messaggio: 'Confermato dall’operatore' }); }], ['Non è uscito', no]); }
     else { st.className = 'prova ko'; st.textContent = 'Scontrino fiscale NON emesso' + (t ? ': ' + t : '') + '.'; b.push(['Emetti scontrino fiscale', function () { return emetti(v, c); }]); }
@@ -462,12 +478,13 @@
     if (l.length === 1) { per = {}; per[l[0].id] = tav.coperti; } else if (!n) per[l[0].id] = tav.coperti; else tav.coperti = n; mettiCoperti(per);
   }
   async function ricaricaTavolo(avvio) {
-    var t = tav, q; if (Rete.giu()) {
+    var t = tav, q, vl0 = t.vl; if (Rete.giu()) {
       try { q = await Rete.chiedi('leggi', { id: t.id }); } catch (e) { return avviso(traduci(e), 'errore'); } if (tav !== t) return;
       if (!q && avvio && t.versione && !t.vl) { sporco = true; return salvaQui().catch(function () { /* riprova da solo */ }); }
       if (!q) { nuovo(); avviso('Il tavolo ' + t.nome + ' è stato chiuso da un altro dispositivo.', 'errore'); return Sala.apri(); }
       if (avvio && (q.vl || 0) === (t.vl || 0)) { sporco = true; memorizza(); return; } q.nome = t.nome; q.sala = t.sala; mettiTavolo(q); return avviso('Il tavolo ' + t.nome + ' è cambiato su un altro dispositivo: ho caricato la versione aggiornata.', 'errore');
-    } try { var d = await ok(sb.from('tavoli_conti').select('*').eq('id', t.id)); } catch (e) { return avviso('Rete assente: il tavolo ' + t.nome + ' si aggiorna appena torna.', 'errore'); }
+    } try { var d = await ok(sb.from('tavoli_conti').select('*').eq('id', t.id)); } catch (e) { if (tav !== t || Rete.giu()) return; return avviso('Rete assente: il tavolo ' + t.nome + ' si aggiorna appena torna.', 'errore'); }
+    if (tav !== t || Rete.giu() || t.vl !== vl0) return;                    // risposta arrivata tardi: intanto si e' cambiato tavolo, o il conto e' andato avanti senza rete
     if (!d.length) { nuovo(); avviso('Il tavolo ' + t.nome + ' è stato chiuso da un altro dispositivo.', 'errore'); return Sala.apri(); }
     if (avvio && (d[0].versione === t.versione || t.att && d[0].salvataggio === t.att.p_salvataggio)) { sporco = true; t.versione = d[0].versione; t.att = null; memorizza(); return; }
     d[0].nome = t.nome; d[0].sala = t.sala; mettiTavolo(d[0]); avviso('Il tavolo ' + t.nome + ' è cambiato su un altro dispositivo: ho caricato la versione aggiornata.', 'errore');
@@ -587,6 +604,7 @@
     ['Carica credito', 'Ricarica in contanti con scontrino', caricaCredito, 'ricarica'], null,
     ['Aggiorna prodotti', '', async function () { try { await catalogo(); disegna(); avviso('Prodotti aggiornati'); } catch (e) { avviso(traduci(e), 'errore'); } }],
     ['Dispositivi in rete', 'Nome, indirizzo e collegamento', function () { var v = finestra('Dispositivi in rete', '<div id="disp"></div>', [{ t: 'Chiudi' }], 'larga'); Lan.elenco($('#disp', v), io.ruolo === 'admin' && !Rete.giu()); }],
+    ['Permessi del tablet', 'Fotocamera, notifiche, archiviazione, batteria', permessiTablet, 'permessi'],
     ['Prova stampanti', 'ESC/POS e fiscale', function () { var v = finestra('Prova stampanti', '<p id="pst" class="prova" hidden></p><p>Preconti e letture: <b>' + esc(imp.stampante_ip || 'non impostata') + '</b><br>Fiscale: <b>' + (fiscaleSi() ? { custom: 'Custom', xonxoff: 'XON/XOFF' }[imp.fiscale_protocollo] + ' ' + esc(imp.fiscale_ip) : 'non impostata') + '</b></p>', [{ t: 'Chiudi' }, { t: 'Prova ESC/POS', f: async function () { try { await EscPos.stampa(EscPos.prova(imp).byte, imp); dici('ESC/POS: stampa inviata.'); } catch (e) { dici('ESC/POS: ' + e.message + '.'); } return false; } }].concat(fiscaleSi() ? [{ t: 'Prova fiscale', c: '', f: async function () { dici('Attendi…'); var r = await EscPos.fiscaleComando('prova', imp); dici('Fiscale: ' + r.messaggio + '.'); return false; } }] : [])); function dici(t) { var p = $('#pst', v); p.hidden = false; p.textContent = t; } }],
     ['Sblocca fiscale', 'Annulla uno scontrino rimasto aperto', async function () { if (!fiscaleSi()) return avviso('Fiscale non impostata.', 'errore'); if (!await chiedi('Sbloccare la fiscale?', 'Se c’è uno scontrino aperto non ancora pagato, viene annullato.', 'Sblocca', true)) return; avviso('Attendi…'); var r = await EscPos.fiscaleComando('sblocca', imp); avviso(r.messaggio, r.esito === 'emesso' ? '' : 'errore'); }, 'annulla'],
     ['Cambia fotocamera', '', function () { var u = leggiLocale('renko_cam') === 'user'; salvaLocale('renko_cam', u ? 'environment' : 'user'); avviso('Ora uso la fotocamera ' + (u ? 'posteriore' : 'frontale')); }],
@@ -596,26 +614,31 @@
     ['Esci', '', async function () { if (bloccato() || daSpedire()) return; if (tav) { await lasciaTavolo(); if (daSpedire()) return; } else if (righe.length && !await chiedi('Uscire dalla cassa?', 'Il conto aperto verrà perso. Per conservarlo, sospendilo.', 'Esci', true)) return; await sb.auth.signOut({ scope: 'local' }); togliLocale('renko_cassa_conto'); togliLocale('renko_operatore'); togliLocale('renko_dentro'); location.reload(); }]
   ];
   /* Icone disegnate apposta, a tratto: nessun file da scaricare */
-  var ICONE = { 'Impostazioni': '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/>', 'Archivi': '<path d="M4 8l8-4 8 4-8 4zM4 12l8 4 8-4M4 16l8 4 8-4"/>', 'Statistiche e chiusura': '<path d="M4 20h16M7 16v-5M12 16V6M17 16v-8"/>', 'Modifica layout': '<rect x="4" y="4" width="9" height="9" rx="2"/><rect x="16" y="4" width="4" height="4" rx="1"/><rect x="16" y="11" width="4" height="9" rx="1"/><rect x="4" y="16" width="9" height="4" rx="1"/>', 'Saldo cliente': '<rect x="3" y="6" width="18" height="13" rx="2.5"/><path d="M3 10.5h18M7 15h4"/>', 'Carica credito': '<rect x="3" y="7" width="13" height="11" rx="2.5"/><path d="M3 11h13M19 5v8M15.5 9h7"/>', 'Aggiorna prodotti': '<path d="M19 12a7 7 0 1 1-2-4.9M19 4v4h-4"/>', 'Prova stampanti': '<path d="M7 9V4h10v5M7 17H4V9h16v8h-3"/><path d="M7 14h10v6H7z"/>', 'Sblocca fiscale': '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 7.7-1.5"/>', 'Cambia fotocamera': '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.2"/>', 'Passa a Spooler Fiscale': '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6"/>', 'Dispositivi in rete': '<rect x="3" y="5" width="11" height="8" rx="1.5"/><path d="M6 17h5M8.5 13v4"/><rect x="16" y="9" width="5" height="10" rx="1.2"/>', 'Cambia operatore': '<circle cx="9" cy="8" r="3.5"/><path d="M3 20c0-4 2.5-6 6-6s6 2 6 6M16 5l4 3-4 3M20 8h-5"/>', 'Esci': '<path d="M14 4H5v16h9M10 12h10M17 8.5l3.5 3.5L17 15.5"/>', altro: '<rect x="4" y="4" width="16" height="11" rx="2"/><path d="M9 20h6M12 15v5"/>' };
+  var ICONE = { 'Impostazioni': '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/>', 'Archivi': '<path d="M4 8l8-4 8 4-8 4zM4 12l8 4 8-4M4 16l8 4 8-4"/>', 'Statistiche e chiusura': '<path d="M4 20h16M7 16v-5M12 16V6M17 16v-8"/>', 'Modifica layout': '<rect x="4" y="4" width="9" height="9" rx="2"/><rect x="16" y="4" width="4" height="4" rx="1"/><rect x="16" y="11" width="4" height="9" rx="1"/><rect x="4" y="16" width="9" height="4" rx="1"/>', 'Saldo cliente': '<rect x="3" y="6" width="18" height="13" rx="2.5"/><path d="M3 10.5h18M7 15h4"/>', 'Carica credito': '<rect x="3" y="7" width="13" height="11" rx="2.5"/><path d="M3 11h13M19 5v8M15.5 9h7"/>', 'Aggiorna prodotti': '<path d="M19 12a7 7 0 1 1-2-4.9M19 4v4h-4"/>', 'Prova stampanti': '<path d="M7 9V4h10v5M7 17H4V9h16v8h-3"/><path d="M7 14h10v6H7z"/>', 'Sblocca fiscale': '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 7.7-1.5"/>', 'Cambia fotocamera': '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.2"/>', 'Passa a Spooler Fiscale': '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6"/>', 'Permessi del tablet': '<path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.500-7-10V6z"/><path d="M9 12l2.200 2.200L15.500 10"/>', 'Dispositivi in rete': '<rect x="3" y="5" width="11" height="8" rx="1.5"/><path d="M6 17h5M8.5 13v4"/><rect x="16" y="9" width="5" height="10" rx="1.2"/>', 'Cambia operatore': '<circle cx="9" cy="8" r="3.5"/><path d="M3 20c0-4 2.5-6 6-6s6 2 6 6M16 5l4 3-4 3M20 8h-5"/>', 'Esci': '<path d="M14 4H5v16h9M10 12h10M17 8.5l3.5 3.5L17 15.5"/>', altro: '<rect x="4" y="4" width="16" height="11" rx="2"/><path d="M9 20h6M12 15v5"/>' };
   var TINTA = { 'Impostazioni': '#4b5a60', 'Archivi': '#b7791f', 'Statistiche e chiusura': '#1c7c54', 'Modifica layout': '#5b3f8c', 'Saldo cliente': '#2f5fa8', 'Carica credito': '#c2571a' };
   var CON_RETE = ['Impostazioni', 'Archivi', 'Statistiche e chiusura', 'Modifica layout', 'Saldo cliente', 'Carica credito', 'Aggiorna prodotti', 'Passa a Spooler Fiscale'];
   function icona(n) { return '<svg viewBox="0 0 24 24" aria-hidden="true">' + (ICONE[n] || ICONE.altro) + '</svg>'; }
   function menu(apri) {
     var m = $('#menu'); m.hidden = !apri; $('#bMenu').setAttribute('aria-expanded', String(apri)); if (!apri) return; var gruppo = 0, h = ['', '', ''];
     VOCI.forEach(function (x, i) {
-      if (!x) { gruppo++; return; } if (x[3] === 'app' && !window.CassaBridge || x[3] === 'modo' && !(window.CassaBridge && window.CassaBridge.modo) || x[3] === 'oper' && !io.operatore || (x[3] === 'app' || x[3] === 'modo') && io.operatore && io.operatore.ruolo !== 'admin') return;
-      var no = x[3] && ['app', 'modo', 'oper'].indexOf(x[3]) < 0 && !puo(x[3], false), via = !no && Rete.giu() && CON_RETE.indexOf(x[0]) >= 0, t = TINTA[x[0]];
+      if (!x) { gruppo++; return; } if (x[3] === 'permessi' && !(window.CassaBridge && window.CassaBridge.permessi) || x[3] === 'app' && !window.CassaBridge || x[3] === 'modo' && !(window.CassaBridge && window.CassaBridge.modo) || x[3] === 'oper' && !io.operatore || (x[3] === 'app' || x[3] === 'modo') && io.operatore && io.operatore.ruolo !== 'admin') return;
+      var no = x[3] && ['app', 'modo', 'oper', 'permessi'].indexOf(x[3]) < 0 && !puo(x[3], false), via = !no && Rete.giu() && CON_RETE.indexOf(x[0]) >= 0, t = TINTA[x[0]];
       h[gruppo] += '<button role="menuitem" data-n="' + i + '" class="' + (gruppo ? 'mVoce' : 'mTasto') + (no || via ? ' spento' : '') + '"><i' + (gruppo ? '' : ' style="background:' + (t || '#4b5a60') + '"') + '>' + icona(x[0]) + '</i><span>' + x[0] + (no ? '<small>Non abilitato</small>' : via ? '<small>Serve la rete</small>' : x[1] ? '<small>' + x[1] + '</small>' : '') + '</span></button>';
     });
     var o = io.operatore; m.innerHTML = '<div class="mTesta"><i style="' + (o ? 'background:' + esc(o.colore) + ';color:' + testoSu(o.colore) : '') + '">' + esc(iniziali(io.nome || '?')) + '</i><span><b>' + esc(io.nome) + '</b><small>' + (o ? (o.ruolo === 'admin' ? 'Amministratore' : 'Cassiere') : io.ruolo === 'admin' ? 'Amministratore' : 'Operatore') + '</small></span></div><div class="mGriglia">' + h[0] + '</div><div class="mLista">' + h[1] + '</div><div class="mPiede">' + h[2] + '</div>';
     $('button', m).focus();
   }
   $('#bMenu').onclick = function (e) { e.stopPropagation(); menu($('#menu').hidden); };
-  $('#menu').onclick = function (e) { e.stopPropagation(); var b = e.target.closest('[data-n]'); if (!b) return; var x = VOCI[b.dataset.n]; menu(false); if (x[3] && ['app', 'modo', 'oper'].indexOf(x[3]) < 0 && !puo(x[3])) return; if (Rete.giu() && CON_RETE.indexOf(x[0]) >= 0) return avviso('“' + x[0] + '” torna disponibile con la rete.', 'errore'); x[2](); };
+  $('#menu').onclick = function (e) { e.stopPropagation(); var b = e.target.closest('[data-n]'); if (!b) return; var x = VOCI[b.dataset.n]; menu(false); if (x[3] && ['app', 'modo', 'oper', 'permessi'].indexOf(x[3]) < 0 && !puo(x[3])) return; if (Rete.giu() && CON_RETE.indexOf(x[0]) >= 0) return avviso('“' + x[0] + '” torna disponibile con la rete.', 'errore'); x[2](); };
   document.addEventListener('click', function () { if (!$('#menu').hidden) menu(false); });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !$('#menu').hidden) { menu(false); $('#bMenu').focus(); } });
+  function permessiTablet() {
+    var v = finestra('Permessi del tablet', '<div id="per"></div><p class="nota">App ' + esc(window.CassaBridge.versione()) + ', pagine ' + esc(VERSIONE) + ', motore web ' + esc((/Chrome\/(\d+)/.exec(navigator.userAgent) || [0, 'sconosciuto'])[1]) + '</p>', [{ t: 'Chiudi' }], 'larga'), L = [['camera', 'Fotocamera', 'Legge il QR della card dei clienti'], ['notifiche', 'Notifiche', 'Avvisa se manca Internet o se uno scontrino non è uscito'], ['archiviazione', 'Archiviazione', 'Salva i file nella cartella Download'], ['batteria', 'Sempre attiva', 'Android non sospende la cassa: serve al dispositivo principale']];
+    function dis() { var s = JSON.parse(window.CassaBridge.permessi()); $('#per', v).innerHTML = L.map(function (x) { return '<div class="scelta"><span><b>' + x[1] + '</b><small>' + x[2] + '</small></span><span>' + (s[x[0]] ? et('pagata', 'Consentito') : '<button class="btn piccolo" data-p="' + x[0] + '">Consenti</button>') + '</span></div>'; }).join(''); }
+    dis(); window.__permessi = function () { if (document.body.contains(v)) dis(); }; $('#per', v).onclick = function (e) { var b = e.target.closest('[data-p]'); if (b) window.CassaBridge.chiediPermesso(b.dataset.p); };
+  }
   function pagina(titolo, f) { $('#titoloPagina').textContent = titolo; $('#corpoPagina').innerHTML = ''; $('#pagina').hidden = false; f($('#corpoPagina')); }
-  $('#indietro').onclick = function () { conBlocco(this, async function () { try { await catalogo(); } finally { $('#pagina').hidden = true; $('#corpoPagina').innerHTML = ''; disegna(); } await aggiornaCliente(); }); };
+  $('#indietro').onclick = function () { $('#pagina').hidden = true; $('#corpoPagina').innerHTML = ''; disegna(); catalogo().then(function () { if ($('#pagina').hidden && !$('#app').classList.contains('modificaLayout')) disegna(); return aggiornaCliente(); }).catch(function (e) { avviso(traduci(e), 'errore'); }); };
   /* ---- carico del credito in contanti: si cerca il cliente, si scrive la cifra, esce lo scontrino */
   function caricaCredito() {
     if (!puo('ricarica')) return; if (cli) return carica(cli);
@@ -687,7 +710,9 @@
     cambiata: function (via, m) { if (!via && tav && tav.vl) { if (m && m.versione && m.vl === tav.vl) { tav.versione = m.versione; tav.vl = 0; tav.att = null; tav.firme = []; salvaStato(); } else if (!pagando && !inviato) { sporco = false; ricaricaTavolo(false); } }
       if (via) { contaSospesi(); if (tav && !inviato && !divisione) { sporco = true; salvaQui().catch(function (e) { if (!e.gestito && !e.tornata) avviso(traduci(e), 'errore'); }); } } else { if (tav && sporco) pianifica(); inviaEsiti(); if (!righe.length && !tav && !pagando) catalogo().then(disegna, function () { /* al prossimo giro */ }); contaSospesi(); } if ($('#app').hidden) return; disConto(); if (Sala.aperta()) Sala.apri(); }
   });
-  if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('sw.js').catch(function (e) { console.warn('Copia per lavorare senza rete non creata: ' + e.message); });
+  /* Nell'app Android le pagine sono gia' dentro l'app: la copia del browser non serve e rallenta */
+  if (window.CassaBridge && window.CassaBridge.pagine) { if ('serviceWorker' in navigator) navigator.serviceWorker.getRegistrations().then(function (l) { l.forEach(function (x) { x.unregister(); }); }).catch(function () { /* niente da togliere */ }); if (window.caches) caches.keys().then(function (l) { l.forEach(function (n) { if (n.indexOf('renko-cassa-') === 0) caches.delete(n); }); }).catch(function () { /* come sopra */ }); }
+  else if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('sw.js').catch(function (e) { console.warn('Copia per lavorare senza rete non creata: ' + e.message); });
   setInterval(function () { if (Rete.giu() || document.hidden || $('#app').hidden) return; Rete.leggiNumeri(); if (Sala.ci() && !Sala.aperta()) Sala.fotografa(); }, 30000);
   setInterval(function () { if (!$('#app').hidden && !righe.length && !document.hidden && !$('.velo') && $('#pagina').hidden && $('#menu').hidden && !tav && !$('#app').classList.contains('modificaLayout')) catalogo().then(disegna, function () { /* riprova dopo */ }); }, 300000);
 })();

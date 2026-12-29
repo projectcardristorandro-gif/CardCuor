@@ -11,10 +11,11 @@
   async function entra() {
     try {
       var s = (await sb.auth.getSession()).data.session; if (!s && daCassa && !temporanea) { visita(); return entra(); } if (!s) return login();
-      if (await rpc('mio_ruolo') !== 'admin') {
+      var due = await Promise.all([rpc('mio_ruolo'), ok(sb.from('impostazioni').select('*').eq('id', 1).single())]);
+      if (due[0] !== 'admin') {
         if ((daCassa || leggiLocale('renko_operatore')) && !temporanea) { visita(); avviso('Entra con un account amministratore: vale solo per questa visita.'); return entra(); }
         await sb.auth.signOut({ scope: 'local' }); login(); return avviso('Questo account non è amministratore.', 'errore'); }
-      imp = await ok(sb.from('impostazioni').select('*').eq('id', 1).single()); testata(); $('#accesso').innerHTML = ''; $('#app').hidden = false; apri(location.hash.slice(1) in VISTE ? location.hash.slice(1) : 'panoramica');
+      imp = due[1]; testata(); $('#accesso').innerHTML = ''; $('#app').hidden = false; apri(location.hash.slice(1) in VISTE ? location.hash.slice(1) : 'panoramica');
     } catch (e) { $('#accesso').innerHTML = '<div class="scheda accesso"><h1>Amministrazione</h1><p>' + esc(traduci(e)) + '</p><button class="btn largo">Riprova</button><button class="testo" onclick="finestraCollegamento()">⚙ Collegamento Supabase</button></div>'; $('#accesso .btn').onclick = entra; }
   }
   function visita() { sb.auth.stopAutoRefresh(); avvia({ auth: { storage: window.sessionStorage, storageKey: 'renko-admin-visita' } }); temporanea = true; }

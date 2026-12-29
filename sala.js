@@ -4,21 +4,23 @@ var Sala = (function () {
   function S() { return $('#sala'); }
   function aperta() { return S() && !S().hidden; }
   function ci(si) { if (si !== undefined) esiste = si; return esiste; }
-  async function apri() { modifica = false; scelta = null; await mostra(); }
+  async function apri() { vista = ''; modifica = false; scelta = null; await mostra(); }
   function scegli(titolo, escluso, poi) { modifica = false; scelta = { titolo: titolo, escluso: escluso, poi: poi }; return mostra(); }
   async function mostra() {
-    S().hidden = false; S().classList.remove('entra'); void S().offsetWidth; S().classList.add('entra'); if (!sale.length) S().innerHTML = '<p class="vuoto">Caricamento…</p>';
+    S().hidden = false; S().classList.remove('entra'); void S().offsetWidth; S().classList.add('entra'); var q = !sale.length && Rete.preso('sala'); if (q) { metti(q.sale, q.tavoli, q.conti); disegna(); } else if (!sale.length) S().innerHTML = '<p class="vuoto">Caricamento…</p>';
     try { await carica(); } catch (e) { S().innerHTML = '<div class="scheda accesso"><h2>Sala non disponibile</h2><p>' + esc(traduci(e)) + '</p><button class="btn">Riprova</button> <button class="btn chiaro">Vai al banco</button></div>'; $$('.btn', S())[0].onclick = mostra; $$('.btn', S())[1].onclick = chiudi; }
   }
-  function chiudi() { S().hidden = true; modifica = false; scelta = null; sel = null; }
+  function chiudi() { vista = ''; S().hidden = true; modifica = false; scelta = null; sel = null; }
   /* Legge la sala e ne tiene una copia, che serve se cade la rete */
   async function chiediSala() { var r = await Promise.all([tutti('sale'), tutti('tavoli'), ok(sb.from('tavoli_conti').select('id,tavolo_id,versione,coperti,totale,aperto_il,preconto_il,dispositivo,dispositivo_nome,visto_il,dati'))]); if (!Rete.giu()) Rete.tieni('sala', { sale: r[0], tavoli: r[1], conti: r[2], t: Date.now() }); return r; }
   function fotografa() { chiediSala().catch(function () { /* al prossimo giro */ }); }
   async function carica() {
     var g = ++giro, r; if (!Rete.giu()) try { r = await chiediSala(); } catch (e) { if (!isRete(e) || !await Rete.caduta()) throw e; }
     if (Rete.giu()) { var q; try { q = await Rete.salaOra(); } catch (e) { if (!e.tornata) throw e; } if (!q) return carica(); r = [q.sale, q.tavoli, q.conti]; } if (g !== giro) return;
-    sale = r[0]; tavoli = r[1]; conti = r[2]; esiste = tavoli.length > 0; if (!sale.some(function (x) { return x.id === salaId; })) salaId = sale.length ? sale[0].id : null; disegna();
+    var f = JSON.stringify([r, modifica, !!scelta, new Date().getMinutes()]); if (f === vista && $('#foglio')) return; vista = f; metti(r[0], r[1], r[2]); disegna();      // niente di nuovo: non si ridisegna
   }
+  var vista = '';
+  function metti(a, b, c) { sale = a; tavoli = b; conti = c; esiste = tavoli.length > 0; if (!sale.some(function (x) { return x.id === salaId; })) salaId = sale.length ? sale[0].id : null; }
   setInterval(async function () { if (!aperta() || modifica || document.hidden || $('.velo')) return; try { await carica(); } catch (e) { /* al prossimo giro */ } }, 5000);
   function contoDi(t) { return conti.filter(function (c) { return c.tavolo_id === t.id; })[0]; }
   function qui() { return tavoli.filter(function (t) { return t.sala_id === salaId; }); }

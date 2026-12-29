@@ -1,5 +1,5 @@
-/* Renko Card 1.9.0 - funzioni comuni */
-var VERSIONE = '1.9.0';
+/* Renko Card 1.10.0 - funzioni comuni */
+var VERSIONE = '1.10.0';
 var sb = null;
 function $(s, r) { return (r || document).querySelector(s); }
 function $$(s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); }
@@ -98,8 +98,7 @@ function finestraCollegamento() {
     '<label>Chiave anon / publishable<textarea id="ck" rows="3" autocapitalize="off">' + esc(c.key) + '</textarea></label>' +
     '<p class="nota">Vale solo su questo dispositivo. Per attivarlo a tutti i clienti scarica <b>config.js</b> e sostituiscilo nel progetto GitHub.</p>',
     [{ t: 'Chiudi' },
-     { t: 'Scarica config.js', f: function (v) { var d = leggi(v); if (!d) return false; var a = document.createElement('a');
-        a.href = URL.createObjectURL(new Blob(['window.RENKO_CONFIG = ' + JSON.stringify(d, null, 2) + ';\n'], { type: 'text/javascript' })); a.download = 'config.js'; a.click(); return false; } },
+     { t: 'Scarica config.js', f: function (v) { var d = leggi(v); if (!d) return false; salvaFile('config.js', 'window.RENKO_CONFIG = ' + JSON.stringify(d, null, 2) + ';\n', 'text/javascript'); return false; } },
      { t: 'Salva e collega', c: '', f: function (v) { var d = leggi(v); if (!d) return false; salvaLocale('renko_card_supabase', JSON.stringify(d)); location.reload(); } }]);
   function leggi(v) {
     var u = $('#cu', v).value.trim().replace(/\/+$/, ''), k = $('#ck', v).value.trim();
@@ -117,6 +116,15 @@ function avvia(opzioni, conOperatore) {
   $$('[data-versione]').forEach(function (b) { b.textContent = 'v' + VERSIONE; });
   if (!c.url || !c.key) { finestraCollegamento(); return false; }
   sb = RenkoLib.createClient(c.url, c.key, opzioni || {}); return true;
+}
+/* Android: grafica piena ma senza animazioni, che sui tablet economici si vedono a scatti */
+if (window.CassaBridge && !window.CassaBridge.windows) document.documentElement.classList.add('leggera');
+/* Avviso di Android, visibile anche se la cassa e' dietro a un'altra app. Titolo vuoto = togli quello di prima */
+function avvisoTablet(titolo, testo) { if (window.CassaBridge && window.CassaBridge.avvisa) window.CassaBridge.avvisa(titolo || '', testo || ''); }
+/* Salva un file: nell'app finisce in Download, nel browser si scarica */
+function salvaFile(nome, testo, tipo) {
+  if (window.CassaBridge && window.CassaBridge.salva) { var u = new TextEncoder().encode(testo), s = ''; for (var i = 0; i < u.length; i += 8192) s += String.fromCharCode.apply(null, u.subarray(i, i + 8192)); var r = window.CassaBridge.salva(nome, btoa(s)); if (r.indexOf('ok:') === 0) avviso('Salvato in ' + r.slice(3)); else avviso(r.slice(3), 'errore'); return; }
+  var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([testo], { type: tipo })); a.download = nome; a.click();
 }
 function applicaColore(c) {
   if (!/^#[0-9a-f]{6}$/i.test(c || '')) return;

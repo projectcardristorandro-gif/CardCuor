@@ -197,3 +197,7 @@ button.tavolo:not(.escluso):hover{filter:brightness(1.04)}#foglio button.tavolo:
 .cResto{display:flex;justify-content:space-between;align-items:baseline;min-height:40px;padding:4px 15px;color:#125a3b;font-weight:700}.cResto b{font-size:26px}.cResto .poco{color:var(--rosso)}.chi #carica{width:auto;background:#c2571a;color:#fff}
 @media(max-width:700px){.caricoG{grid-template-columns:1fr}}
 .docN{color:var(--testo,#14262b);font-weight:700}
+/* Tablet Android: niente animazioni, sfocature e filtri. Le ombre semplici restano */
+.leggera *,.leggera *::before,.leggera *::after{animation-duration:.01ms!important;animation-delay:0s!important;transition:none!important;filter:none!important;backdrop-filter:none!important;text-shadow:none!important}
+.leggera .prod button,.leggera .cat button,.leggera .tavolo{contain:layout paint style}
+.leggera .prod,.leggera .cat,.leggera .righe{will-change:scroll-position}

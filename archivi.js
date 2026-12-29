@@ -5,8 +5,8 @@ var Archivi = (function () {
   var SEZ = [['categorie', 'Categorie e prodotti'], ['varianti', 'Varianti'], ['aliquote', 'Aliquote IVA'], ['pagamenti', 'Pagamenti'], ['stampanti', 'Stampanti comande']];
   function apri(dove) { V = dove; catId = null; sez = 'categorie'; carica(); }
   async function carica() {
-    var g = ++giro; if (!V.innerHTML || !$('.sezioni', V)) V.innerHTML = '<p class="vuoto">Caricamento…</p>';
-    try { var r = await Promise.all(['categorie', 'prodotti', 'varianti', 'aliquote', 'stampanti', 'pagamenti'].map(tutti)); if (g !== giro) return; D = { categorie: r[0], prodotti: r[1], varianti: r[2], aliquote: r[3], stampanti: r[4], pagamenti: r[5] }; disegna(); }
+    var g = ++giro, k = window.Rete && Rete.preso('cat'), prima = ''; if (!V.innerHTML && k) { var c = k.r; D = { categorie: c[1], prodotti: c[2], varianti: c[3], aliquote: c[7], stampanti: c[4], pagamenti: c[5] }; prima = JSON.stringify(D); disegna(); } if (!V.innerHTML || !$('.sezioni', V)) V.innerHTML = '<p class="vuoto">Caricamento…</p>';
+    try { var r = await Promise.all(['categorie', 'prodotti', 'varianti', 'aliquote', 'stampanti', 'pagamenti'].map(tutti)); if (g !== giro) return; D = { categorie: r[0], prodotti: r[1], varianti: r[2], aliquote: r[3], stampanti: r[4], pagamenti: r[5] }; if (JSON.stringify(D) !== prima) disegna(); }
     catch (e) { if (g !== giro) return; V.innerHTML = '<div class="scheda"><p>' + esc(traduci(e)) + '</p><button class="btn">Riprova</button></div>'; $('.btn', V).onclick = carica; }
   }
   function uno(t, id) { return D[t].filter(function (x) { return x.id === id; })[0]; }

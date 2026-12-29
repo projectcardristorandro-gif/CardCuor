@@ -31,7 +31,7 @@ var Rete = (function () {
     if (!sonda) sonda = (async function () { if (await prova()) return false; if (navigator.onLine !== false) { await pausa(700); if (await prova()) return false; } stacca(); return true; })().finally(function () { sonda = null; });
     return sonda;
   }
-  function stacca() { if (giu) return; giu = true; attesaDa = 0; mostra(); (Lan.attiva() && !D.capo ? eleggi() : Promise.resolve()).then(function () { if (giu && app.cambiata) app.cambiata(true); }); }
+  function stacca() { if (giu) return; giu = true; if (document.hidden) avvisoTablet('Cassa senza Internet', 'Continua a lavorare: le vendite partono da sole quando torna la rete.'); attesaDa = 0; mostra(); (Lan.attiva() && !D.capo ? eleggi() : Promise.resolve()).then(function () { if (giu && app.cambiata) app.cambiata(true); }); }
   function pausa(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
   setInterval(function () { if (!app.dentro) return; if (giu) torna(); else if (Date.now() - viva > 20000) caduta(); else if (D.coda.length && !inCorso && Date.now() - tentato > (D.coda.some(function (x) { return x.errore; }) ? 60000 : 5000)) inviaCoda(); }, 7000);
   setInterval(bada, 4000);
@@ -80,7 +80,7 @@ var Rete = (function () {
         else { delete D.tavoli[k[0]]; notaTavolo({ id: t.id, versione: r.versione, vl: 0, tavolo_id: t.tavolo_id, dati: t.dati, totale: t.totale, coperti: t.coperti, aperto_il: t.aperto_il, preconto_il: t.preconto ? t.aperto_il : null }); if (app.tavolo) app.tavolo(t.id, { versione: r.versione }); }
         await salva('tavoli');
       }
-      var era = giu; giu = false; viva = Date.now(); D.capo = null; D.num = null; solo = false; salva('capo').catch(function () { /* si rimette a posto alla prossima */ }); salva('num').catch(function () { /* come sopra */ }); if (D.sala) D.sala.da = null; if (era && app.cambiata) app.cambiata(false, aperto);
+      var era = giu; giu = false; viva = Date.now(); D.capo = null; D.num = null; solo = false; salva('capo').catch(function () { /* si rimette a posto alla prossima */ }); salva('num').catch(function () { /* come sopra */ }); if (D.sala) D.sala.da = null; if (era) avvisoTablet(''); if (era && app.cambiata) app.cambiata(false, aperto);
       var male = D.coda.filter(function (x) { return x.errore; }).length;
       if (avvisi.length || male) finestra('Rete tornata: da controllare', (n ? '<p>Vendite inviate: <b>' + n + '</b>.</p>' : '') + (male ? '<p class="prova ko">' + male + (male === 1 ? ' vendita non è stata accettata' : ' vendite non sono state accettate') + ' dal cloud. Resta qui: aprila da Ultimi conti per vedere il motivo.</p>' : '') + avvisi.map(function (a) { return '<p class="prova">' + esc(a) + '.</p>'; }).join(''), [{ t: 'Ho capito', c: '' }]);
       else if (era) avviso(n ? 'Rete tornata: ' + (n === 1 ? 'inviata 1 vendita' : 'inviate ' + n + ' vendite') + ' al cloud' : 'Rete tornata');
