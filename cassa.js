@@ -9,7 +9,7 @@
       if (!s) { $('#app').hidden = true; return moduloAccesso($('#accesso'), 'Cassa', false, entra); }
       var r = await rpc('mio_profilo');
       if (!r) { await sb.auth.signOut(); entra(); return avviso('Account non abilitato alla cassa.', 'errore'); }
-      io = r; await catalogo(); $('#accesso').innerHTML = ''; $('#app').hidden = false; ripristina(); disegna(); EscPos.pronto();
+      io = r; await catalogo(); $('#accesso').innerHTML = ''; $('#app').hidden = false; ripristina(); disegna();
     } catch (e) { $('#accesso').innerHTML = '<div class="scheda accesso"><h1>Cassa</h1><p>' + esc(traduci(e)) + '</p><button class="btn largo">Riprova</button></div>'; $('#accesso .btn').onclick = entra; }
   }
   async function catalogo() {
@@ -210,12 +210,12 @@
     ['Aggiorna prodotti', '', async function () { try { await catalogo(); disegna(); avviso('Prodotti aggiornati'); } catch (e) { avviso(traduci(e), 'errore'); } }],
     ['Prova stampante', '', async function () { try { await EscPos.stampa(EscPos.prova(imp).byte, imp); avviso('Stampa inviata'); } catch (e) { avviso(e.message, 'errore'); } }],
     ['Cambia fotocamera', '', function () { var u = leggiLocale('renko_cam') === 'user'; salvaLocale('renko_cam', u ? 'environment' : 'user'); avviso('Ora uso la fotocamera ' + (u ? 'posteriore' : 'frontale')); }],
-    [/Windows NT/.test(navigator.userAgent) ? 'Programma di stampa' : 'Indirizzo del sito', '', function () { window.CassaBridge.impostazioni(); }, 'app'], null,
+    [window.CassaBridge && window.CassaBridge.windows ? 'Stampante e sito di questo PC' : 'Indirizzo del sito', '', function () { window.CassaBridge.impostazioni(); }, 'app'], null,
     ['Esci', '', async function () { if (bloccato()) return; if (righe.length && !await chiedi('Uscire dalla cassa?', 'Il conto aperto verrà perso. Per conservarlo, sospendilo.', 'Esci', true)) return; await sb.auth.signOut({ scope: 'local' }); togliLocale('renko_cassa_conto'); location.reload(); }]
   ];
   function menu(apri) {
     var m = $('#menu'); m.hidden = !apri; $('#bMenu').setAttribute('aria-expanded', String(apri)); if (!apri) return;
-    m.innerHTML = '<p>' + esc(io.nome) + '<small>' + (io.ruolo === 'admin' ? 'Amministratore' : 'Operatore') + '</small></p>' + VOCI.map(function (x, i) { if (!x) return '<hr>'; if (x[3] === 'app') { if (!window.CassaBridge) return ''; } var no = x[3] && x[3] !== 'app' && !puo(x[3], false); return '<button role="menuitem" data-n="' + i + '"' + (no ? ' class="spento"' : '') + '>' + x[0] + (no ? '<small>Account non abilitato</small>' : x[1] ? '<small>' + x[1] + '</small>' : '') + '</button>'; }).join('') + '<p><small>Sito v' + VERSIONE + (window.CassaBridge ? ' · ' + (window.CassaBridge.windows ? 'Stampa Windows' : 'App') + ' v' + esc(window.CassaBridge.versione()) : '') + '</small></p>';
+    m.innerHTML = '<p>' + esc(io.nome) + '<small>' + (io.ruolo === 'admin' ? 'Amministratore' : 'Operatore') + '</small></p>' + VOCI.map(function (x, i) { if (!x) return '<hr>'; if (x[3] === 'app') { if (!window.CassaBridge) return ''; } var no = x[3] && x[3] !== 'app' && !puo(x[3], false); return '<button role="menuitem" data-n="' + i + '"' + (no ? ' class="spento"' : '') + '>' + x[0] + (no ? '<small>Account non abilitato</small>' : x[1] ? '<small>' + x[1] + '</small>' : '') + '</button>'; }).join('') + '<p><small>Sito v' + VERSIONE + (window.CassaBridge ? ' · ' + (window.CassaBridge.windows ? 'App Windows' : 'App') + ' v' + esc(window.CassaBridge.versione()) : '') + '</small></p>';
     $('button', m).focus();
   }
   $('#bMenu').onclick = function (e) { e.stopPropagation(); menu($('#menu').hidden); };

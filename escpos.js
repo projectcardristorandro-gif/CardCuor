@@ -60,29 +60,14 @@ var EscPos = (function () {
     p.linea(); p.riga('MOVIMENTI CARD', { forte: true }); for (k in NOMI_TIPO) if (mv[k]) p.coppia(NOMI_TIPO[k] + ' (' + mv[k].n + ')', num(mv[k].totale)); p.coppia('Credito totale dei clienti', num(d.credito)); p.linea(); p.riga('DOCUMENTO NON FISCALE', { centro: true }); return p.fine();
   }
   function prova(i) { var p = crea(Number(i.stampante_colonne) || 48); p.riga(i.nome_negozio, { centro: true, grande: true }); p.linea(); p.riga('PROVA DI STAMPA', { centro: true, forte: true }); p.coppia('Accenti: à è é ì ò ù', 'EUR 1,00'); p.linea(); return p.fine(); }
-  /* Su Windows la stampa passa dal programma RenkoCardStampa, che gira sul PC (127.0.0.1) */
-  var LOCALE = 'http://127.0.0.1:17888', WIN = /Windows NT/.test(navigator.userAgent), incorso = null;
-  var MANCA = WIN ? 'Programma di stampa non attivo: avvia RenkoCardStampa su questo PC' : 'Per stampare serve l’app della cassa';
-  function pronto() {
-    if (window.CassaBridge) return Promise.resolve(true); if (!WIN) return Promise.resolve(false); if (incorso) return incorso;
-    incorso = fetch(LOCALE + '/stato', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (d) {
-      if (d.errore) { MANCA = d.errore; return false; } if (d.programma !== 'renko-card-stampa') return false; salvaLocale('renko_pc', '1');
-      window.CassaBridge = { windows: true, versione: function () { return d.versione; }, impostazioni: function () { window.open(LOCALE + '/'); },
-        stampa: function (id, ip, porta, dati, scontrino) {
-          fetch(LOCALE + '/stampa', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ip: ip || '', porta: porta, dati: dati, scontrino: scontrino }) })
-            .then(function (r) { return r.json(); }).then(function (x) { window.__stampaEsito(id, !!x.ok, x.errore); }, function () { window.CassaBridge = null; window.__stampaEsito(id, false, 'programma di stampa non raggiungibile: riavvia RenkoCardStampa'); });
-        } };
-      return true;
-    }).catch(function () { return false; }).then(function (x) { incorso = null; return x; });
-    return incorso;
-  }
-  /* In admin si cerca il programma solo sui PC che lo hanno gia' usato come cassa */
-  if (WIN && leggiLocale('renko_pc')) pronto();
-  /* Stampa tramite l'app Android o il programma Windows. Restituisce una promessa. */
+  /* Il ponte con la stampante lo mette l'app: Android oppure Renko Card Cassa per Windows */
+  var MANCA = 'Per stampare in ESC/POS apri la cassa dall’app Renko Card Cassa';
+  function pronto() { return Promise.resolve(!!window.CassaBridge); }
+  /* Stampa tramite l'app Android o Windows. Restituisce una promessa. */
   var attese = {}, n = 0;
   window.__stampaEsito = function (id, bene, msg) { var a = attese[id]; if (!a) return; delete attese[id]; clearTimeout(a.t); if (bene) a.si(); else a.no(new Error(msg || 'Stampa non riuscita')); };
   function stampa(byte, i) {
-    if (!window.CassaBridge) return pronto().then(function (si) { if (!si) throw new Error(MANCA); return stampa(byte, i); });
+    if (!window.CassaBridge) return Promise.reject(new Error(MANCA));
     if (!i.stampante_ip && !window.CassaBridge.windows) return Promise.reject(new Error('Imposta l’IP della stampante in Admin → Impostazioni'));
     var s = ''; for (var k = 0; k < byte.length; k++) s += String.fromCharCode(byte[k]);
     return new Promise(function (si, no) { var id = 's' + (++n); attese[id] = { si: si, no: no, t: setTimeout(function () { window.__stampaEsito(id, false, 'La stampante non risponde'); }, 20000) }; if (window.CassaBridge.windows) window.CassaBridge.stampa(id, i.stampante_ip, Number(i.stampante_porta), btoa(s), !i.comanda); else window.CassaBridge.stampa(id, i.stampante_ip, Number(i.stampante_porta), btoa(s)); });

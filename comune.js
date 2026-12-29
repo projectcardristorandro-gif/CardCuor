@@ -1,5 +1,5 @@
-/* Renko Card 1.1.1 - funzioni comuni */
-var VERSIONE = '1.1.1';
+/* Renko Card 1.1.2 - funzioni comuni */
+var VERSIONE = '1.1.2';
 var sb = null;
 function $(s, r) { return (r || document).querySelector(s); }
 function $$(s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); }
