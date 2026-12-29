@@ -1,7 +1,7 @@
 /* Spooler fiscale: resta in ascolto e stampa lo scontrino delle ricariche PayPal. Gira nell'app Windows. */
 (function () {
   var imp = {}, io = { permessi: [] }, pronto = false, occupato = false, pausa = false, lista = [], vista = 'eseguite', ultimo = '', letta = 0, fuori = 0;
-  var K_PRESA = 'renko_spooler_presa', K_CORSO = 'renko_spooler_in_corso', K_ESITI = 'renko_spooler_esiti';
+  var K_PRESA = 'renko_spooler_presa', K_CORSO = 'renko_spooler_in_corso', K_ESITI = 'renko_spooler_esiti', K_CHI = 'renko_spooler_chiusura', chiusa = null, chiLetta = 0;
   window.__spoolerGiro = battito;                               // anche prima dell'accesso l'app sa che la pagina e' viva
   if (!avvia()) return;
   window.__spoolerGiro = giro; setInterval(giro, 5000);        // l'app Windows chiama anche lei: a finestra nascosta i timer del browser rallentano
@@ -46,11 +46,12 @@
       else {
         var presa = memoria(K_PRESA); if (!presa) { presa = nuovoId(); salvaLocale(K_PRESA, JSON.stringify(presa)); }
         var r = await tempo(rpc('spooler_prendi', { p_presa: presa }), 20000);
-        if (!r.attivo) dici('attesa', 'Disattivato in Admin', 'Attiva lo scontrino delle ricariche in Impostazioni → Scontrino delle ricariche PayPal.');
+        if (!r.attivo) { if (diciChiusura()) { /* gia' mostrato */ } else if (chiusa && chiusa.attiva) dici('ok', 'In attesa della chiusura', 'Chiusura fiscale alle ' + chiusa.ora + '. Lo scontrino delle ricariche PayPal è disattivato in Admin.'); else dici('attesa', 'Disattivato in Admin', 'Attiva lo scontrino delle ricariche in Impostazioni → Scontrino delle ricariche PayPal.'); }
         else if (r.lavoro) { await stampa(r, presa); ancora = true; }
         else if (r.errore) dici('errore', 'Manca un’impostazione', r.errore + '.');
         else if (r.attendi) dici('ok', 'In ascolto', 'La cassa sta usando la fiscale: aspetto che finisca.');
         else { aRiposo = true; riposo(); }
+        if (!r.lavoro) ancora = await chiusura() || ancora;
       }
       fuori = 0;
     } catch (e) { fuori++; if (fuori > 1) dici('errore', 'Collegamento assente', traduci(e) + ' Riprovo da solo.'); }
@@ -58,8 +59,30 @@
     if (ancora || Date.now() - letta > 20000) { await elenco(); if (aRiposo && !occupato) riposo(); }
     if (ancora) setTimeout(giro, 300);
   }
+  /* ---- chiusura fiscale automatica: l'ora la decide il database, che la assegna a un solo spooler per giorno */
+  async function chiusura() {
+    var m = memoria(K_CHI) || {};
+    if (m.giorno && !m.esito) { m.esito = 'incerto'; m.messaggio = 'Il programma si è chiuso durante la chiusura: guarda sulla fiscale'; salvaLocale(K_CHI, JSON.stringify(m)); }
+    if (m.esito) { await tempo(rpc('spooler_chiusura_esito', { p_giorno: m.giorno, p_presa: m.presa, p_esito: m.esito, p_msg: m.messaggio || '' }), 20000); togliLocale(K_CHI); m = {}; chiLetta = 0; }
+    if (Date.now() - chiLetta < 15000) return false; chiLetta = Date.now(); if (!m.presa) { m.presa = nuovoId(); salvaLocale(K_CHI, JSON.stringify(m)); }
+    var r = await tempo(rpc('spooler_chiusura', { p_presa: m.presa }), 20000); if (!r.chiudi) { chiusa = r; disChiusura(); return false; }
+    m.giorno = r.giorno; salvaLocale(K_CHI, JSON.stringify(m)); dici('lavoro', 'Chiusura fiscale in corso', 'Può durare qualche minuto. Non spegnere la fiscale.');
+    var e = await EscPos.fiscale(r.lavoro); m.esito = e.esito; m.messaggio = e.messaggio || ''; salvaLocale(K_CHI, JSON.stringify(m)); return true;
+  }
+  function dataG(g) { return String(g).split('-').reverse().slice(0, 2).join('/'); }
+  function disChiusura() {
+    var d = $('#chiAuto'), c = chiusa, u = c.ultima; if (!c.attiva && !c.da_verificare.length) { d.hidden = true; return; } d.hidden = false;
+    d.innerHTML = '<p>' + (c.attiva ? '<b>Chiusura fiscale automatica alle ' + esc(c.ora) + '</b>' : '<b>Chiusura automatica disattivata</b>') + (u ? '<span>Ultima, ' + dataG(u.giorno) + ': ' + esc({ fatta: 'fatta', errore: 'non riuscita, riprovo da solo', in_corso: 'in corso', da_verificare: 'da verificare' }[u.stato]) + (u.messaggio && u.stato !== 'fatta' ? '. ' + esc(u.messaggio) : '') + '</span>' : '') + '</p>' + c.da_verificare.map(function (x) { return '<p class="prova ko">Chiusura del ' + dataG(x.giorno) + ' da verificare. ' + esc(x.messaggio) + '. ' + (io.permessi.indexOf('chiusura') >= 0 ? '<button class="btn piccolo chiaro" data-g="' + x.giorno + '" data-si="1">È stata fatta</button> <button class="btn piccolo chiaro" data-g="' + x.giorno + '">Non è stata fatta</button>' : 'Avvisa chi può fare le chiusure.') + '</p>'; }).join('');
+  }
+  $('#chiAuto').onclick = function (e) { var b = e.target.closest('[data-g]'); if (!b) return; conBlocco(b, async function () { var si = !!b.dataset.si; if (!si && !await chiedi('La chiusura non è stata fatta?', 'Lo segno qui. Poi falla a mano con il pulsante “Chiusura fiscale”.', 'Non è stata fatta', true)) return; await rpc('spooler_chiusura_verificata', { p_giorno: b.dataset.g, p_fatta: si }); chiLetta = 0; giro(); }); };
+  function diciChiusura() {
+    if (chiusa && chiusa.da_verificare.length) dici('errore', 'Chiusura fiscale da verificare', 'Guarda sulla fiscale e conferma qui sotto.');
+    else if (chiusa && chiusa.ultima && chiusa.ultima.stato === 'errore') dici('errore', 'Chiusura fiscale non riuscita', maiuscola(chiusa.ultima.messaggio) + '. Riprovo da solo ogni 5 minuti.');
+    else return false; return true;
+  }
   function riposo() {
     var v = lista.filter(function (x) { return x.scontrino === 'da_verificare'; }).length, e = lista.filter(function (x) { return x.scontrino === 'da_stampare' && x.scontrino_msg; })[0];
+    if (diciChiusura()) return;
     if (v) dici('errore', v === 1 ? 'Uno scontrino da verificare' : v + ' scontrini da verificare', 'Guarda sulla fiscale se è uscito e conferma nell’elenco.');
     else if (e) dici('errore', 'La fiscale non stampa', maiuscola(e.scontrino_msg) + '. Riprovo da solo.');
     else dici('ok', 'In ascolto', 'Lo scontrino esce da solo quando arriva un pagamento PayPal.');

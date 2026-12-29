@@ -52,7 +52,7 @@ var Sala = (function () {
     var t = tavoli.filter(function (x) { return x.id === b.dataset.t; })[0], c = t && contoDi(t); if (!t || t.forma === 'arredo') return;
     if (scelta) { if (t.id === scelta.escluso) return; var s = scelta; return conBlocco(b, async function () { if (await s.poi(t, c) !== false) chiudi(); }); }
     conBlocco(b, async function () {
-      var n = 0; if (!c) { n = await Cassa.chiediCoperti('Quanti sono al tavolo ' + t.nome + '?', 0); if (n < 0) return; }
+      var n = null; if (!c) { n = await Cassa.chiediCoperti('Quanti sono al tavolo ' + t.nome + '?', 0); if (!n) return; }
       if (await Cassa.apriTavolo(t, n)) chiudi();
     });
   }
@@ -84,13 +84,13 @@ var Sala = (function () {
     }
     var i = Cassa.imp();
     p.innerHTML = '<h3>Aggiungi</h3><button class="btn largo" id="aT">Tavolo</button><button class="btn chiaro largo" id="aN">Più tavoli insieme</button><button class="btn chiaro largo" id="aA">Bancone, porta, muro…</button><h3>Sala</h3>' + campo('Nome', 'sala', s.nome, 'maxlength="30"') + '<button class="btn chiaro largo" id="aE">Elimina sala</button><h3>Regole</h3>' +
-      scelta1('Coperto', 'coperto', i.coperto_prodotto_id, [['', 'Non lo metto in conto']].concat(Cassa.prodotti().filter(function (x) { return !x.prezzo_libero; }).map(function (x) { return [x.id, x.nome + ' · ' + eur(x.prezzo)]; }))) + spunta('All’avvio apri la sala', 'apri', i.apri_sala);
+      '<p class="nota">' + (function (l) { return l.length ? 'Coperti automatici: <b>' + l.map(function (x) { return esc(x.nome); }).join(', ') + '</b>.' : 'Nessun coperto automatico.'; })(Cassa.prodotti().filter(function (x) { return x.coperto; })) + ' Si scelgono in Archivi, dentro il prodotto.</p>' + spunta('All’avvio apri la sala', 'apri', i.apri_sala);
     $('#aT').onclick = function () { conBlocco(this, function () { return aggiungi(1); }); };
     $('#aN').onclick = function () { finestra('Aggiungi più tavoli', '<div class="due">' + campo('Quanti', 'n', 10, 'type="number" min="1" max="60" inputmode="numeric"') + campo('Posti per tavolo', 'p', 4, 'type="number" min="0" max="99" inputmode="numeric"') + '</div>' + scelta1('Forma', 'f', 'quadrato', [['quadrato', 'Squadrato'], ['tondo', 'Tondo']]), [{ t: 'Annulla' }, { t: 'Aggiungi', c: '', f: async function (v) { var n = Number(val(v, 'n')), k = Number(val(v, 'p')); if (!(n >= 1 && n <= 60 && n % 1 === 0 && k >= 0 && k <= 99 && k % 1 === 0)) { avviso('Controlla i numeri: al massimo 60 tavoli per volta.', 'errore'); return false; } var d = n + qui().length > 28 ? 70 : n + qui().length > 15 ? 90 : 110; await aggiungi(n, { forma: val(v, 'f'), posti: k, l: d, a: d }); } }]); };
     $('#aA').onclick = function () { finestra('Aggiungi un elemento', '<p>Serve solo a orientarsi: non si può aprire.</p>' + campo('Scritta', 'nome', 'Bancone', 'maxlength="20"'), [{ t: 'Annulla' }, { t: 'Aggiungi', c: '', f: async function (v) { await aggiungi(1, { forma: 'arredo', posti: 0, l: 240, a: 50, nome: val(v, 'nome').trim() || 'Bancone' }); } }]); };
     $('[name=sala]', p).onchange = function () { var n = this.value.trim(); if (!n) { this.value = s.nome; return; } conBlocco(null, async function () { await ok(sb.from('sale').update({ nome: n }).eq('id', s.id)); await carica(); }); };
     $('#aE').onclick = function () { conBlocco(this, async function () { if (qui().some(contoDi)) throw new Error('In questa sala ci sono tavoli aperti: prima chiudili.'); if (!await chiedi('Eliminare la sala “' + s.nome + '”?', 'Vengono eliminati anche i suoi tavoli.', 'Elimina', true)) return; await ok(sb.from('sale').delete().eq('id', s.id)); salaId = null; await carica(); }); };
-    $('[name=coperto]', p).onchange = $('[name=apri]', p).onchange = function () { conBlocco(null, async function () { await rpc('sala_impostazioni', { p_coperto: val(p, 'coperto') || null, p_apri: flag(p, 'apri') }); await Cassa.ricarica(); avviso('Regole salvate'); }); };
+    $('[name=apri]', p).onchange = function () { conBlocco(null, async function () { await rpc('sala_impostazioni', { p_coperto: null, p_apri: flag(p, 'apri') }); await Cassa.ricarica(); avviso('Regole salvate'); }); };
   }
   function scelta1(a, b, c, d) { return window.scelta(a, b, c, d); }   // "scelta" qui dentro e' lo stato della sala
   function limiti(t, d) { var l = Math.max(40, Math.min(L, d.l || t.l)), a = Math.max(d.forma === 'arredo' || t.forma === 'arredo' ? 20 : 40, Math.min(A, d.a || t.a)); d.l = l; d.a = a; d.x = Math.max(0, Math.min(L - l, d.x === undefined ? t.x : d.x)); d.y = Math.max(0, Math.min(A - a, d.y === undefined ? t.y : d.y)); return d; }

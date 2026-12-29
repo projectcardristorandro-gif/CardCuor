@@ -1,13 +1,14 @@
 <!doctype html>
 <html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
-<title>Spooler fiscale</title><link rel="icon" href="icona.svg"><link rel="stylesheet" href="style.css?v=1.5.0"></head>
+<title>Spooler fiscale</title><link rel="icon" href="icona.svg"><link rel="stylesheet" href="style.css?v=1.6.0"></head>
 <body class="admin"><div id="accesso"></div><div id="app" hidden>
 <div class="barra"><b id="negozio"></b><button class="testo" id="bCassa" hidden>Torna alla cassa</button><button class="testo" id="bPc" hidden>Impostazioni PC</button><button class="testo" id="bEsci">Cambia account</button></div>
 <main>
 <section id="stato" class="statoSpooler attesa" role="status"><div><h1 id="sTit">Avvio…</h1><p id="sTxt"></p></div><button class="btn chiaro" id="bPausa">Metti in pausa</button></section>
+<section id="chiAuto" class="chiAuto" hidden></section>
 <div class="numeri"><div><span>In coda</span><strong id="nCoda">0</strong></div><div><span>Da verificare</span><strong id="nVer">0</strong></div><div><span>Scontrini di oggi</span><strong id="nOggi">0</strong></div><div><span>Ricariche di oggi</span><strong id="nTot">0,00 €</strong></div></div>
 <div class="testata"><div class="sezioni" role="tablist"><button data-vista="eseguite" role="tab" aria-selected="true">Ricariche eseguite</button><button data-vista="stampate" role="tab" aria-selected="false">Scontrini stampati</button></div><button class="btn piccolo chiaro" data-f="prova">Prova fiscale</button><button class="btn piccolo chiaro" data-f="lettura">Lettura fiscale</button><button class="btn piccolo chiaro" data-f="sblocca">Sblocca fiscale</button><button class="btn piccolo rosso" data-f="chiusura">Chiusura fiscale</button></div>
 <div id="lista"></div>
 <p class="nota">Renko Card <span data-versione></span></p>
 </main></div>
-<script src="config.js"></script><script src="lib/librerie.js"></script><script src="comune.js?v=1.5.0"></script><script src="escpos.js?v=1.5.0"></script><script src="spooler.js?v=1.5.0"></script></body></html>
+<script src="config.js"></script><script src="lib/librerie.js"></script><script src="comune.js?v=1.6.0"></script><script src="escpos.js?v=1.6.0"></script><script src="spooler.js?v=1.6.0"></script></body></html>

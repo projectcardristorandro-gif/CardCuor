@@ -32,8 +32,9 @@ var EscPos = (function () {
     if (copia) p.riga('*** COPIA ***', { centro: true, forte: true });
     if (c.stato === 'annullato') p.riga('*** ANNULLATO ***', { centro: true, forte: true });
     p.linea();
-    c.righe.forEach(function (r) { p.coppia(r.qta + ' x ' + r.nome, num(r.totale)); if (r.qta > 1) p.riga('    ' + num(r.prezzo) + ' cad.'); if (r.varianti) p.riga('    + ' + r.varianti); if (r.nota) p.riga('    ' + r.nota); });
-    if (Number(c.sconto)) { p.linea(); p.coppia('Subtotale', num(Number(c.totale) + Number(c.sconto))); p.coppia('Sconto', '-' + num(c.sconto)); }
+    if (c.romana) p.riga(c.romana.toUpperCase(), { centro: true, forte: true });
+    c.righe.forEach(function (r) { if (c.romana) return p.coppia(r.nome, num(r.totale)); p.coppia(r.qta + ' x ' + r.nome, num(r.totale)); if (r.qta > 1) p.riga('    ' + num(r.prezzo) + ' cad.'); if (r.varianti) p.riga('    + ' + r.varianti); if (r.nota) p.riga('    ' + r.nota); });
+    if (Number(c.sconto) && !c.romana) { p.linea(); p.coppia('Subtotale', num(Number(c.totale) + Number(c.sconto))); p.coppia('Sconto', '-' + num(c.sconto)); }
     p.linea(); p.coppia('TOTALE EUR', num(c.totale), { grande: true }); p.linea();
     c.pagamenti.forEach(function (x) { p.coppia(x.nome + (x.tipo === 'card' ? ' n. ' + c.codice : ''), num(x.ricevuto)); }); if (Number(c.resto)) p.coppia('Resto', num(c.resto), { forte: true });
     if (c.cliente) p.riga(c.cliente); if (c.saldo_dopo !== null) p.coppia('Saldo residuo EUR', num(c.saldo_dopo), { forte: true });

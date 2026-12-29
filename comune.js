@@ -1,5 +1,5 @@
-/* Renko Card 1.5.0 - funzioni comuni */
-var VERSIONE = '1.5.0';
+/* Renko Card 1.6.0 - funzioni comuni */
+var VERSIONE = '1.6.0';
 var sb = null;
 function $(s, r) { return (r || document).querySelector(s); }
 function $$(s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); }
@@ -102,7 +102,10 @@ function finestraCollegamento() {
     return { url: u, key: k };
   }
 }
-function avvia(opzioni) {
+function avvia(opzioni, conOperatore) {
+  opzioni = opzioni || {};
+  /* Con ogni richiesta parte il gettone dell'operatore: i permessi li decide il database */
+  if (conOperatore) opzioni.global = { fetch: function (u, o) { var g = leggiLocale('renko_operatore'); if (g && String(u && u.url || u).indexOf('/rest/v1/') >= 0) { var h = new Headers(o && o.headers || {}), n = {}; for (var k in o) n[k] = o[k]; h.set('x-operatore', g); n.headers = h; o = n; } return fetch(u, o); } };
   var c = collegamentoAttuale();
   $$('[data-collega]').forEach(function (b) { b.onclick = finestraCollegamento; });
   $$('[data-versione]').forEach(function (b) { b.textContent = 'v' + VERSIONE; });
@@ -171,3 +174,6 @@ async function scontrinoAzione(b, poi) {
   if (a === 'togli' && !await chiedi('Non emettere lo scontrino?', 'La ricarica resta valida, ma lo scontrino esce dalla coda.', 'Non emettere', true)) return;
   await conBlocco(b, async function () { await rpc('ricarica_scontrino_azione', { p_ric: b.dataset.id, p_azione: a }); }); await poi();
 }
+
+var PERMESSI = { archivi: 'Archivi, sala e layout', statistiche: 'Statistiche e lettura', chiusura: 'Chiusura giornaliera', sconto: 'Sconti', annulla: 'Annullo conti e tavoli' };
+var PERMESSI_OP = { incassa: 'Incassare i conti', prezzo: 'Battere a prezzo libero', non_riscosso: 'Usare Non riscosso e Sconto a pagare', togli: 'Togliere dal tavolo ciò che è già in cucina', sconto: PERMESSI.sconto, annulla: PERMESSI.annulla, statistiche: PERMESSI.statistiche, chiusura: PERMESSI.chiusura, archivi: PERMESSI.archivi };
