@@ -1,6 +1,6 @@
 /* Spooler fiscale: resta in ascolto e stampa lo scontrino delle ricariche PayPal. Gira nell'app Windows. */
 (function () {
-  var imp = {}, io = { permessi: [] }, pronto = false, occupato = false, pausa = false, lista = [], ultimo = '', letta = 0, fuori = 0;
+  var imp = {}, io = { permessi: [] }, pronto = false, occupato = false, pausa = false, lista = [], vista = 'eseguite', ultimo = '', letta = 0, fuori = 0;
   var K_PRESA = 'renko_spooler_presa', K_CORSO = 'renko_spooler_in_corso', K_ESITI = 'renko_spooler_esiti';
   window.__spoolerGiro = battito;                               // anche prima dell'accesso l'app sa che la pagina e' viva
   if (!avvia()) return;
@@ -13,7 +13,7 @@
       if (!s) { $('#app').hidden = true; dici('errore', 'Accesso da fare', 'Entra con un account della cassa.'); return moduloAccesso($('#accesso'), 'Spooler fiscale', false, entra); }
       var r = await rpc('mio_profilo'); if (!r) { await sb.auth.signOut(); entra(); return avviso('Account non abilitato alla cassa.', 'errore'); }
       io = r; await leggiImp(); $('#accesso').innerHTML = ''; $('#app').hidden = false;
-      $('#bPc').hidden = !(window.CassaBridge && window.CassaBridge.impostazioni); $('[data-f=chiusura]').hidden = io.permessi.indexOf('chiusura') < 0; $('[data-f=sblocca]').hidden = io.permessi.indexOf('annulla') < 0;
+      $('#bCassa').hidden = !(window.CassaBridge && window.CassaBridge.modo); $('#bPc').hidden = !(window.CassaBridge && window.CassaBridge.impostazioni); $('[data-f=chiusura]').hidden = io.permessi.indexOf('chiusura') < 0; $('[data-f=sblocca]').hidden = io.permessi.indexOf('annulla') < 0;
       pronto = true; elenco(); giro();
     } catch (e) { dici('errore', 'Collegamento assente', traduci(e)); setTimeout(entra, 10000); }
   }
@@ -75,14 +75,28 @@
 
   async function elenco() {
     letta = Date.now();
-    try { lista = await tempo(ok(sb.from('ricariche_paypal').select('*,clienti(nome,cognome,codice)').eq('stato', 'pagata').order('pagata_il', { ascending: false }).limit(60)), 20000); } catch (e) { return; }
+    try { lista = await tempo(ok(sb.from('ricariche_paypal').select('*,clienti(nome,cognome,codice)').eq('stato', 'pagata').order('pagata_il', { ascending: false }).limit(200)), 20000); } catch (e) { return; }
     var oggi = giorno(new Date()), di = lista.filter(function (x) { return giorno(new Date(x.pagata_il)) === oggi; }), n = function (l, s) { return l.filter(function (x) { return x.scontrino === s; }).length; };
     $('#nCoda').textContent = n(lista, 'da_stampare') + n(lista, 'in_stampa'); $('#nVer').textContent = n(lista, 'da_verificare'); $('#nOggi').textContent = lista.filter(function (x) { return x.scontrino === 'stampato' && x.scontrino_il && giorno(new Date(x.scontrino_il)) === oggi; }).length;
     $('#nTot').textContent = eur(di.reduce(function (t, x) { return t + Number(x.importo); }, 0));
+    disegna();
+  }
+  function disegna() {
+    var st = lista.filter(function (x) { return x.scontrino === 'stampato'; });
+    $('[data-vista=eseguite]').textContent = 'Ricariche eseguite (' + lista.length + ')'; $('[data-vista=stampate]').textContent = 'Scontrini stampati (' + st.length + ')';
+    if (vista === 'stampate') {
+      st.sort(function (a, b) { return new Date(b.scontrino_il || 0) - new Date(a.scontrino_il || 0); });
+      $('#lista').innerHTML = tabella(['Stampato il', 'Cliente', '>Importo', 'Scontrino', ''], st.map(function (r) { return '<tr><td>' + (r.scontrino_il ? dataOra(r.scontrino_il) : '—') + '</td>' + riga(r); }), 'Ancora nessuno scontrino stampato.');
+      return;
+    }
     $('#lista').innerHTML = tabella(['Pagata il', 'Cliente', '>Importo', 'Scontrino', ''], lista.map(function (r) {
-      return '<tr><td>' + dataOra(r.pagata_il) + '</td><td>' + esc(nomeCli(r.clienti)) + '<br><small>Badge ' + esc(r.clienti.codice) + '</small></td><td class="num">' + eur(r.importo) + '</td><td>' + statoScontrino(r) + '</td><td class="num">' + azioniScontrino(r, io) + '</td></tr>';
+      return '<tr><td>' + dataOra(r.pagata_il) + '</td>' + riga(r);
     }), 'Ancora nessuna ricarica PayPal.');
   }
+  function riga(r) {
+      return '<td>' + esc(nomeCli(r.clienti)) + '<br><small>Badge ' + esc(r.clienti.codice) + '</small></td><td class="num">' + eur(r.importo) + '</td><td>' + statoScontrino(r) + '</td><td class="num">' + azioniScontrino(r, io) + '</td></tr>';
+  }
+  $('.sezioni').onclick = function (e) { var b = e.target.closest('[data-vista]'); if (!b) return; vista = b.dataset.vista; $$('[data-vista]').forEach(function (x) { x.setAttribute('aria-selected', String(x === b)); }); disegna(); };
   $('#lista').onclick = function (e) { var b = e.target.closest('[data-az]'); if (b) scontrinoAzione(b, async function () { await elenco(); riposo(); giro(); }); };
 
   /* Comandi a mano: passano dalla stessa fila, mai insieme a uno scontrino */
@@ -99,5 +113,6 @@
   }; });
   $('#bPausa').onclick = function () { pausa = !pausa; this.textContent = pausa ? 'Riprendi' : 'Metti in pausa'; if (pausa && !occupato) dici('attesa', 'In pausa', 'Gli scontrini restano in coda finché non riprendi.'); else giro(); };
   $('#bPc').onclick = function () { window.CassaBridge.impostazioni(); };
+  $('#bCassa').onclick = async function () { if (occupato) return avviso('Aspetta la fine della stampa.', 'errore'); if (await chiedi('Tornare alla cassa?', 'Questo PC smette di stampare gli scontrini delle ricariche PayPal: restano in coda finché non riapri lo spooler.', 'Torna alla cassa')) window.CassaBridge.modo('cassa'); };
   $('#bEsci').onclick = async function () { if (occupato) return avviso('Aspetta la fine della stampa.', 'errore'); if (!await chiedi('Cambiare account?', 'Finché nessuno entra, gli scontrini non escono.', 'Esci')) return; pronto = false; await sb.auth.signOut(); entra(); };
 })();
