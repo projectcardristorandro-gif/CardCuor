@@ -1,0 +1,57 @@
+/* Statistiche, lettura e chiusura giornaliera. Stessa pagina in admin e nella cassa. */
+var Statistiche = (function () {
+  var V, imp, permessi, periodo = 'corso', dal, al, D = null, giro = 0;
+  function apri(dove, impostazioni, p) { V = dove; imp = impostazioni; permessi = p; periodo = 'corso'; carica(); }
+  function gg(n) { var d = new Date(); d.setDate(d.getDate() + n); return d; }
+  var PER = { corso: ['Da chiudere'], oggi: ['Oggi', function () { return [gg(0), gg(0)]; }], ieri: ['Ieri', function () { return [gg(-1), gg(-1)]; }], sette: ['7 giorni', function () { return [gg(-6), gg(0)]; }], mese: ['Questo mese', function () { var o = new Date(); return [new Date(o.getFullYear(), o.getMonth(), 1), o]; }], scelto: ['Scegli date'], chiusure: ['Chiusure fatte'] };
+  function data(g) { return g.split('-').reverse().join('/'); }
+  function etichetta() { return periodo === 'corso' ? (D.dal ? 'Dal ' + dataOra(D.dal) + ' al ' : 'Fino al ') + dataOra(D.al) : dal === al ? data(dal) : 'Dal ' + data(dal) + ' al ' + data(al); }
+  async function carica() {
+    var g = ++giro; V.innerHTML = '<div class="sezioni" role="tablist">' + Object.keys(PER).map(function (k) { return '<button role="tab" data-p="' + k + '" aria-selected="' + (k === periodo) + '">' + PER[k][0] + '</button>'; }).join('') + '</div><div id="sta"><p class="vuoto">Caricamento…</p></div>';
+    $('.sezioni', V).onclick = function (e) { var b = e.target.closest('[data-p]'); if (b) { periodo = b.dataset.p; carica(); } };
+    try {
+      if (periodo === 'chiusure') return await chiusure(g);
+      if (periodo === 'scelto') { dal = dal || giorno(gg(0)); al = al || dal; } else if (periodo !== 'corso') { var r = PER[periodo][1](); dal = giorno(r[0]); al = giorno(r[1]); }
+      var d = await rpc('cassa_statistiche', periodo === 'corso' ? {} : { p_dal: dal, p_al: al }); if (g !== giro) return; D = d; mostra();
+    } catch (e) { if (g !== giro) return; $('#sta').innerHTML = '<div class="scheda"><p>' + esc(traduci(e)) + '</p><button class="btn">Riprova</button></div>'; $('#sta .btn').onclick = carica; }
+  }
+  function blocco(t, l, intest, nome) { return '<section><h2>' + t + '</h2>' + tabella([intest[0], '>' + intest[1], '>Totale'], l.map(function (x) { return '<tr><td>' + esc(nome(x)) + '</td><td class="num">' + x.qta + '</td><td class="num">' + eur(x.totale) + '</td></tr>'; }), 'Niente da mostrare.') + '</section>'; }
+  function dettaglio(d) {
+    var max = d.ore.reduce(function (m, o) { return Math.max(m, o.totale); }, 0), k = Object.keys(NOMI_TIPO).filter(function (t) { return d.movimenti[t]; });
+    return '<div class="numeri">' + [['Venduto', eur(d.totale)], ['Conti', d.conti], ['Scontrino medio', eur(d.media)], ['Sconti', eur(d.sconti)], ['Conti annullati', d.annullati_n + ' · ' + eur(d.annullati)], ['Credito dei clienti', eur(d.credito)]].map(function (x) { return '<div><span>' + x[0] + '</span><strong>' + x[1] + '</strong></div>'; }).join('') + '</div>' +
+      (Number(d.storni_prec) ? '<p class="prova">In questo periodo sono stati annullati conti precedenti per ' + eur(d.storni_prec) + '. Venduto netto: <b>' + eur(d.totale - d.storni_prec) + '</b></p>' : '') +
+      '<div class="colonne">' + blocco('Categorie', d.categorie, ['Categoria', 'Quantità'], function (x) { return x.nome; }) +
+      '<section><h2>IVA</h2>' + tabella(['Aliquota', '>Imponibile', '>Imposta', '>Totale'], d.iva.map(function (x) { return '<tr><td>' + esc(x.nome) + '</td><td class="num">' + eur(x.imponibile) + '</td><td class="num">' + eur(x.imposta) + '</td><td class="num">' + eur(x.totale) + '</td></tr>'; }), 'Niente da mostrare.') + '</section>' +
+      blocco('Prodotti', d.prodotti, ['Prodotto', 'Quantità'], function (x) { return x.nome; }) +
+      '<section><h2>Fasce orarie</h2><div class="scheda">' + (d.ore.length ? d.ore.map(function (o) { return '<div class="ora"><span>' + ('0' + o.ora).slice(-2) + ':00</span><i><b style="width:' + Math.max(2, o.totale / max * 100) + '%"></b></i><span class="num">' + eur(o.totale) + '</span></div>'; }).join('') : '<p class="vuoto">Niente da mostrare.</p>') + '</div>' + blocco('Operatori', d.operatori, ['Operatore', 'Conti'], function (x) { return x.nome; }).replace(/<\/?section>/g, '') +
+      '<h2>Movimenti card</h2>' + tabella(['Tipo', '>Numero', '>Totale'], k.map(function (t) { return '<tr><td>' + NOMI_TIPO[t] + '</td><td class="num">' + d.movimenti[t].n + '</td><td class="num">' + eur(d.movimenti[t].totale) + '</td></tr>'; }), 'Niente da mostrare.') + '</section></div>';
+  }
+  function mostra() {
+    var corso = periodo === 'corso', puoChiudere = permessi.indexOf('chiusura') >= 0;
+    $('#sta').innerHTML = '<div class="testata"><h1>' + (corso ? 'Situazione da chiudere' : PER[periodo][0] === 'Scegli date' ? 'Statistiche' : PER[periodo][0]) + '</h1>' + (periodo === 'scelto' ? '<input type="date" id="dal" aria-label="Dal" value="' + dal + '"><input type="date" id="al" aria-label="Al" value="' + al + '">' : '') + '<button class="btn chiaro" id="stampa">' + (corso ? 'Stampa lettura' : 'Stampa') + '</button>' + (corso ? '<button class="btn rosso" id="chiudi"' + (puoChiudere ? '' : ' disabled title="Account non abilitato"') + '>Chiusura giornaliera</button>' : '') + '</div><p class="nota">' + esc(etichetta()) + '</p>' + dettaglio(D);
+    if ($('#dal')) { $('#dal').onchange = $('#al').onchange = function () { if (!$('#dal').value || !$('#al').value) return; dal = $('#dal').value; al = $('#al').value; if (al < dal) al = dal; carica(); }; }
+    $('#stampa').onclick = function () { stampa(D, { titolo: corso ? 'LETTURA' : 'STATISTICHE', sotto: corso ? 'La giornata resta aperta' : '', periodo: etichetta() }); };
+    if (corso) $('#chiudi').onclick = chiudi;
+  }
+  async function chiudi() {
+    var id = nuovoId(), sosp = [];
+    try { sosp = await ok(sb.from('sospesi').select('id')); } catch (e) { return avviso(traduci(e), 'errore'); }
+    finestra('Chiusura giornaliera', '<table class="confronto"><tr><td>Conti</td><td class="num">' + D.conti + '</td></tr><tr><td>Venduto</td><td class="num">' + eur(D.totale) + '</td></tr></table>' + (sosp.length ? '<p class="prova">Ci sono ' + sosp.length + ' conti sospesi: non entrano in questa chiusura.</p>' : '') + '<p>La chiusura azzera i totali da chiudere e non si può annullare. I dati restano in “Chiusure fatte”. I saldi dei clienti non cambiano.</p>' + spunta('Stampa anche i prodotti', 'prod', true), [{ t: 'Indietro' }, { t: 'Chiudi e stampa', c: 'rosso', f: async function (v) {
+      var pr = flag(v, 'prod'), z = await rpc('cassa_chiudi', { p_id: id }); periodo = 'chiusure'; carica(); stampaChiusura(z, false, pr); } }]);
+  }
+  function testa(z, copia, prod) { return { titolo: 'CHIUSURA N. ' + z.numero, sotto: dataOra(z.creata_il) + ' - ' + z.operatore_nome + (copia ? '\n*** COPIA ***' : ''), periodo: (z.dati.dal ? 'Dal ' + dataOra(z.dati.dal) + ' ' : '') + 'al ' + dataOra(z.dati.al), prodotti: prod }; }
+  function stampaChiusura(z, copia, prod) { stampa(z.dati, testa(z, copia, prod), true); }
+  async function chiusure(g) {
+    var l = await ok(sb.from('chiusure').select('*').order('numero', { ascending: false }).limit(100)); if (g !== giro) return;
+    $('#sta').innerHTML = '<div class="testata"><h1>Chiusure fatte</h1></div>' + tabella(['N.', 'Data', 'Operatore', '>Conti', '>Venduto', ''], l.map(function (z, i) { return '<tr><td><b>' + z.numero + '</b></td><td>' + dataOra(z.creata_il) + '</td><td>' + esc(z.operatore_nome) + '</td><td class="num">' + z.dati.conti + '</td><td class="num">' + eur(z.totale) + '</td><td class="num"><button class="btn piccolo chiaro" data-i="' + i + '">Apri</button></td></tr>'; }), 'Ancora nessuna chiusura.');
+    $('#sta .tab').onclick = function (e) { var b = e.target.closest('[data-i]'); if (!b) return; var z = l[b.dataset.i]; finestra('Chiusura n. ' + z.numero, '<p class="nota">' + esc(testa(z).periodo) + ' · ' + esc(z.operatore_nome) + '</p>' + dettaglio(z.dati), [{ t: 'Chiudi finestra' }, { t: 'Ristampa', c: '', f: function () { stampaChiusura(z, true, true); return false; } }], 'enorme'); };
+  }
+  /* Mostra l'anteprima e, dall'app Android, stampa subito */
+  function stampa(d, t, fissi) {
+    var s, v = finestra(t.titolo.charAt(0) + t.titolo.slice(1).toLowerCase(), (fissi ? '' : spunta('Stampa anche i prodotti', 'pr', false)) + '<p id="stS" class="prova" hidden></p><pre class="ricevuta"></pre>', [{ t: 'Chiudi finestra' }, { t: fissi ? 'Stampa di nuovo' : 'Stampa', c: '', f: async function () { await invia(); return false; } }]);
+    function prepara() { if (!fissi) t.prodotti = flag(v, 'pr'); s = EscPos.statistiche(d, imp, t); $('pre', v).textContent = s.testo; }
+    async function invia() { var st = $('#stS', v); if (!window.CassaBridge) { window.print(); return; } st.hidden = false; st.textContent = 'Stampa in corso…'; try { await EscPos.stampa(s.byte, imp); st.textContent = 'Stampato.'; } catch (e) { st.textContent = 'Stampa non riuscita: ' + e.message + '. Controlla la stampante e riprova.'; } }
+    if (!fissi) $('[name=pr]', v).onchange = prepara; prepara(); if (fissi && window.CassaBridge) invia();
+  }
+  return { apri: apri };
+})();

@@ -32,12 +32,32 @@ var EscPos = (function () {
     if (copia) p.riga('*** COPIA ***', { centro: true, forte: true });
     if (c.stato === 'annullato') p.riga('*** ANNULLATO ***', { centro: true, forte: true });
     p.linea();
-    c.righe.forEach(function (r) { p.coppia(r.qta + ' x ' + r.nome, num(r.totale)); if (r.qta > 1) p.riga('    ' + num(r.prezzo) + ' cad.'); });
+    c.righe.forEach(function (r) { p.coppia(r.qta + ' x ' + r.nome, num(r.totale)); if (r.qta > 1) p.riga('    ' + num(r.prezzo) + ' cad.'); if (r.varianti) p.riga('    + ' + r.varianti); if (r.nota) p.riga('    ' + r.nota); });
+    if (Number(c.sconto)) { p.linea(); p.coppia('Subtotale', num(Number(c.totale) + Number(c.sconto))); p.coppia('Sconto', '-' + num(c.sconto)); }
     p.linea(); p.coppia('TOTALE EUR', num(c.totale), { grande: true }); p.linea();
     p.coppia('Pagato con card n. ' + c.codice, num(c.totale)); p.riga(c.cliente); p.coppia('Saldo residuo EUR', num(c.saldo_dopo), { forte: true });
     if (c.operatore) p.riga('Operatore: ' + c.operatore);
     if (i.scontrino_piede) { p.linea(); p.riga(i.scontrino_piede, { centro: true }); }
     return p.fine();
+  }
+  function comanda(c, righe, st, copia) {
+    var p = crea(Number(st.colonne) || 48); p.riga(st.nome, { centro: true, grande: true }); if (copia) p.riga('*** RISTAMPA ***', { centro: true, forte: true });
+    p.coppia('Conto n. ' + c.numero, dataOra(c.creato_il).slice(-5), { forte: true }); p.riga(c.cliente + (c.operatore ? ' - ' + c.operatore : '')); p.linea();
+    righe.forEach(function (r) { p.riga(r.qta + ' x ' + r.nome, { grande: true }); if (r.varianti) p.riga('  + ' + r.varianti, { forte: true }); if (r.nota) p.riga('  ' + r.nota, { forte: true }); }); p.linea(); return p.fine();
+  }
+  function saldo(c, mov, i) {
+    var p = crea(Number(i.stampante_colonne) || 48); p.riga(i.nome_negozio, { centro: true, grande: true }); p.linea(); p.riga(c.nome + ' ' + c.cognome, { forte: true }); p.coppia('Card n. ' + c.codice, dataOra(new Date()).replace(',', ''));
+    p.coppia('SALDO EUR', num(c.saldo), { grande: true }); p.linea(); mov.forEach(function (m) { p.coppia(dataOra(m.creato_il).slice(0, 5) + ' ' + NOMI_TIPO[m.tipo], num(m.importo)); }); return p.fine();
+  }
+  function statistiche(d, i, t) {
+    var p = crea(Number(i.stampante_colonne) || 48), mv = d.movimenti, k;
+    function gruppo(titolo, l, nome) { if (!l.length) return; p.linea(); p.riga(titolo, { forte: true }); l.forEach(function (x) { p.coppia(x.qta + ' ' + nome(x), num(x.totale)); }); }
+    p.riga(i.nome_negozio, { centro: true, grande: true }); p.riga(t.titolo, { centro: true, forte: true }); if (t.sotto) p.riga(t.sotto, { centro: true }); p.riga(t.periodo, { centro: true }); p.linea();
+    p.coppia('Conti', String(d.conti)); p.coppia('Scontrino medio', num(d.media)); if (d.sconti_n) p.coppia('Sconti (' + d.sconti_n + ')', '-' + num(d.sconti)); if (d.annullati_n) p.coppia('Conti annullati (' + d.annullati_n + ')', num(d.annullati));
+    p.coppia('VENDUTO', num(d.totale), { grande: true }); if (Number(d.storni_prec)) { p.coppia('Annulli su conti precedenti', '-' + num(d.storni_prec)); p.coppia('NETTO', num(d.totale - d.storni_prec), { forte: true }); }
+    if (d.iva.length) { p.linea(); p.riga('RIEPILOGO IVA', { forte: true }); d.iva.forEach(function (x) { p.coppia(x.nome, num(x.totale)); p.coppia('  imponibile ' + num(x.imponibile), 'imposta ' + num(x.imposta)); }); }
+    gruppo('CATEGORIE', d.categorie, function (x) { return x.nome; }); if (t.prodotti) gruppo('PRODOTTI', d.prodotti, function (x) { return x.nome; }); gruppo('OPERATORI (conti)', d.operatori, function (x) { return x.nome; });
+    p.linea(); p.riga('MOVIMENTI CARD', { forte: true }); for (k in NOMI_TIPO) if (mv[k]) p.coppia(NOMI_TIPO[k] + ' (' + mv[k].n + ')', num(mv[k].totale)); p.coppia('Credito totale dei clienti', num(d.credito)); p.linea(); p.riga('DOCUMENTO NON FISCALE', { centro: true }); return p.fine();
   }
   function prova(i) { var p = crea(Number(i.stampante_colonne) || 48); p.riga(i.nome_negozio, { centro: true, grande: true }); p.linea(); p.riga('PROVA DI STAMPA', { centro: true, forte: true }); p.coppia('Accenti: à è é ì ò ù', 'EUR 1,00'); p.linea(); return p.fine(); }
   /* Stampa tramite l'app Android. Restituisce una promessa. */
@@ -49,5 +69,6 @@ var EscPos = (function () {
     var s = ''; for (var k = 0; k < byte.length; k++) s += String.fromCharCode(byte[k]);
     return new Promise(function (si, no) { var id = 's' + (++n); attese[id] = { si: si, no: no, t: setTimeout(function () { window.__stampaEsito(id, false, 'La stampante non risponde'); }, 20000) }; window.CassaBridge.stampa(id, i.stampante_ip, Number(i.stampante_porta), btoa(s)); });
   }
-  return { conto: conto, prova: prova, stampa: stampa };
+  function conStampante(s) { return { stampante_ip: s.ip, stampante_porta: s.porta, stampante_colonne: s.colonne, nome_negozio: s.nome }; }
+  return { comanda: comanda, saldo: saldo, statistiche: statistiche, conStampante: conStampante, conto: conto, prova: prova, stampa: stampa };
 })();

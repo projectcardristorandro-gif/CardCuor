@@ -1,5 +1,5 @@
-/* Renko Card 1.0.0 - funzioni comuni */
-var VERSIONE = '1.0.0';
+/* Renko Card 1.1.0 - funzioni comuni */
+var VERSIONE = '1.1.0';
 var sb = null;
 function $(s, r) { return (r || document).querySelector(s); }
 function $$(s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); }
@@ -53,7 +53,7 @@ function finestra(titolo, corpo, azioni, classe) {
   v.innerHTML = '<div class="finestra ' + (classe || '') + '" role="dialog" aria-modal="true"><h2>' + esc(titolo) + '</h2><div class="corpo">' + corpo + '</div><div class="azioni"></div></div>';
   v.chiudi = function () { if (v.parentNode) v.parentNode.removeChild(v); if (v.allaChiusura) v.allaChiusura(); };
   azioni.forEach(function (a) {
-    var b = document.createElement('button'); b.type = 'button'; b.textContent = a.t; b.className = 'btn ' + (a.c || 'chiaro');
+    var b = document.createElement('button'); b.type = 'button'; b.textContent = a.t; b.className = 'btn ' + (a.c === undefined ? 'chiaro' : a.c);
     b.onclick = function () { if (!a.f) return v.chiudi(); conBlocco(b, async function () { var r = await a.f(v); if (r !== false) v.chiudi(); }); };
     $('.azioni', v).appendChild(b);
   });
@@ -96,12 +96,12 @@ function finestraCollegamento() {
     return { url: u, key: k };
   }
 }
-function avvia() {
+function avvia(opzioni) {
   var c = collegamentoAttuale();
   $$('[data-collega]').forEach(function (b) { b.onclick = finestraCollegamento; });
   $$('[data-versione]').forEach(function (b) { b.textContent = 'v' + VERSIONE; });
   if (!c.url || !c.key) { finestraCollegamento(); return false; }
-  sb = RenkoLib.createClient(c.url, c.key); return true;
+  sb = RenkoLib.createClient(c.url, c.key, opzioni || {}); return true;
 }
 function applicaColore(c) {
   if (!/^#[0-9a-f]{6}$/i.test(c || '')) return;
@@ -121,4 +121,20 @@ function moduloAccesso(dove, titolo, conCrea, poi) {
       avviso('Account creato: conferma la mail, poi fatti abilitare dall’amministratore.');
     });
   };
+}
+
+/* Pezzi di pagina usati da admin e cassa */
+function tabella(t, r, vuoto) { return '<div class="tab"><table><thead><tr>' + t.map(function (x) { return '<th' + (x.charAt(0) === '>' ? ' class="num">' + x.slice(1) : '>' + x) + '</th>'; }).join('') + '</tr></thead><tbody>' + (r.length ? r.join('') : '<tr><td class="vuoto" colspan="' + t.length + '">' + vuoto + '</td></tr>') + '</tbody></table></div>'; }
+function et(s, t) { return '<span class="etichetta ' + s + '">' + esc(t || s) + '</span>'; }
+function campo(l, n, v, a) { return '<label>' + l + '<input name="' + n + '" value="' + esc(v) + '" ' + (a || '') + '></label>'; }
+function val(v, n) { return $('[name="' + n + '"]', v).value; }
+function spunta(l, n, v) { return '<label class="spunta"><input type="checkbox" name="' + n + '"' + (v ? ' checked' : '') + '><span>' + l + '</span></label>'; }
+function flag(v, n) { return $('[name="' + n + '"]', v).checked; }
+function scelta(l, n, v, o) { return '<label>' + l + '<select name="' + n + '">' + o.map(function (x) { return '<option value="' + esc(x[0]) + '"' + (String(x[0]) === String(v === null || v === undefined ? '' : v) ? ' selected' : '') + '>' + esc(x[1]) + '</option>'; }).join('') + '</select></label>'; }
+function frecce(i, n) { return '<button class="btn piccolo chiaro" data-su="' + i + '" aria-label="Sposta su"' + (i ? '' : ' disabled') + '>↑</button> <button class="btn piccolo chiaro" data-giu="' + i + '" aria-label="Sposta giù"' + (i < n - 1 ? '' : ' disabled') + '>↓</button>'; }
+async function tutti(tab) { var o = [], d; do { d = await ok(sb.from(tab).select('*').order('ordine').order('nome').range(o.length, o.length + 999)); o = o.concat(d); } while (d.length === 1000); return o; }
+/* Annullo di un conto, usato da admin e cassa */
+function annullaConto(c, poi) {
+  finestra('Annullare il conto n. ' + c.numero + '?', '<p>' + esc(c.cliente) + ' riavrà <b>' + eur(c.totale) + '</b> sulla card.</p>' + campo('Motivo', 'motivo', '', 'maxlength="200"'), [{ t: 'Indietro' }, { t: 'Annulla conto', c: 'rosso', f: async function (v) {
+    var m = val(v, 'motivo').trim(); if (!m) { avviso('Scrivi il motivo dell’annullo.', 'errore'); return false; } await rpc('admin_annulla_conto', { p_conto: c.id, p_motivo: m }); avviso('Conto annullato, credito restituito'); if (poi) poi(); } }]);
 }
