@@ -239,32 +239,44 @@
   function asporto() {
     if (bloccato()) return; if (tav) return avviso('Questo è il conto di un tavolo: per l’asporto torna al banco.', 'errore'); if (ripreso || romana) return avviso('Prima finisci il conto aperto.', 'errore'); if (!righe.length) return elencoAsporti();
     if (asp) return ritiroAsp(asp.cliente);
-    var giro = 0, timer, l = [], v = finestra('Asporto: chi ritira?', '<input id="aq" placeholder="Nome o telefono" autocomplete="off"><div id="ar" style="margin-top:12px;min-height:220px"></div>', [{ t: 'Annulla' }, { t: 'Nuovo cliente', c: '', f: function () { var t = $('#aq', v).value.trim(); nuovo1(/\d{3}/.test(t) ? { telefono: t } : { nome: t }); return false; } }], 'larga');
-    function nuovo1(d) { modCliente(d, function (x) { v.chiudi(); ritiroAsp(x); }); }
+    sceltaCliente('Asporto: chi ritira?', function (x) { if (x.tipo === 'asporto') segnaCliente(x); else if (x.tipo === 'card' && !cli) scegli(x.dati); ritiroAsp({ id: x.id, nome: x.nome, telefono: x.telefono, indirizzo: x.indirizzo, nota: x.tipo === 'asporto' ? x.nota : '' }); }, ritiroAsp);
+  }
+  /* Elenco con ricerca e filtro per tipo. scelto(x) riceve il cliente toccato; nuovo(x), se c'e', quello appena creato per l'asporto */
+  function sceltaCliente(titolo, scelto, nuovo) {
+    var giro = 0, timer, l = [], tipo = '', v = finestra(titolo, '<input id="aq" placeholder="Nome, telefono, partita IVA o numero card" autocomplete="off">' + Comande.tipi(tipo) + '<div id="ar" style="min-height:220px"></div>', [{ t: nuovo ? 'Annulla' : 'Chiudi' }].concat(nuovo ? [{ t: 'Nuovo cliente', c: '', f: function () { var t = $('#aq', v).value.trim(); modCliente(/\d{3}/.test(t) ? { telefono: t } : { nome: t }, function (x) { v.chiudi(); nuovo(x); }); return false; } }] : []), 'larga');
     async function cerca() {
-      var g = ++giro, t = $('#aq', v).value.trim(), r = await cercaRubrica(t); if (g !== giro || !document.body.contains(v)) return; l = r;
-      $('#ar', v).innerHTML = l.map(function (x, i) { return '<div class="scelta"><button class="testoS" data-i="' + i + '"><b>' + esc(x.nome) + '</b><small>' + esc([x.telefono, x.indirizzo, x.nota, x.card ? 'cliente con card' : ''].filter(Boolean).join(' · ') || 'senza telefono') + '</small></button>' + (x.card ? '' : '<button class="btn piccolo chiaro" data-m="' + i + '">Modifica</button>') + '</div>'; }).join('') || '<p class="vuoto">' + (t ? 'Nessun cliente trovato: premi “Nuovo cliente”.' : 'Nessun cliente ancora: premi “Nuovo cliente”.') + '</p>';
+      var g = ++giro, t = $('#aq', v).value.trim(); if (/^rc[0-9a-f]{32}$/i.test(t)) { if (!nuovo && await daToken(t)) v.chiudi(); else $('#aq', v).value = ''; return; }
+      metti(clientiQui(t, tipo), Rete.giu()); if (Rete.giu()) return; var r = await cercaTutti(t, tipo); if (g === giro && document.body.contains(v)) metti(r, true);      // subito quelli sul dispositivo, poi tutti
     }
-    $('#ar', v).onclick = function (e) { var b = e.target.closest('[data-i],[data-m]'); if (!b) return; if (b.dataset.m) return modCliente(l[b.dataset.m], cerca); var x = l[b.dataset.i]; if (!x.card) segnaCliente(x); v.chiudi(); ritiroAsp(x); };
+    function metti(r, finito) {
+      l = r; $('#ar', v).innerHTML = (Rete.giu() ? '<p class="prova">Senza rete vedi i clienti con card e dell’asporto salvati su questo dispositivo.</p>' : '') + l.map(function (x, i) { return '<div class="scelta"><button class="testoS" data-i="' + i + '"><b>' + esc(x.nome) + '</b> ' + Comande.tipoCliente(x.tipo) + '<small>' + esc([x.codice ? 'Card ' + x.codice : '', x.telefono, x.indirizzo, x.nota].filter(Boolean).join(' · ') || 'senza telefono') + '</small></button>' + (x.tipo === 'card' ? '<b>' + eur(x.saldo) + '</b>' : x.tipo === 'asporto' || !Rete.giu() ? '<button class="btn piccolo chiaro" data-m="' + i + '">Modifica</button>' : '') + '</div>'; }).join('') + (l.length === 60 ? '<p class="nota">Primi 60 risultati: scrivi il nome per restringere.</p>' : '') || '<p class="vuoto">' + (!finito ? 'Cerco…' : $('#aq', v).value.trim() || tipo ? 'Nessun cliente trovato' : 'Non ci sono ancora clienti') + (!finito ? '' : nuovo ? ': premi “Nuovo cliente”.' : '.') + '</p>';
+    }
+    v.addEventListener('click', function (e) { var b = e.target.closest('[data-tipo]'); if (!b) return; tipo = b.dataset.tipo; $$('[data-tipo]', v).forEach(function (x) { x.setAttribute('aria-pressed', String(x === b)); }); cerca(); });
+    $('#ar', v).onclick = function (e) { var b = e.target.closest('[data-i],[data-m]'); if (!b) return; var x = l[b.dataset.m || b.dataset.i]; if (b.dataset.m) return x.tipo === 'fattura' ? Fatture.modulo(x.dati, cerca) : modCliente(x, cerca); if (scelto(x) !== false) v.chiudi(); };
     $('#aq', v).oninput = function () { clearTimeout(timer); timer = setTimeout(cerca, 220); }; cerca(); $('#aq', v).focus();
   }
   /* Senza rete la rubrica e' quella dell'ultima volta; i clienti nuovi partono appena torna */
   function rubLocale() { try { return JSON.parse(leggiLocale('renko_rubrica') || '[]'); } catch (e) { return []; } }
   function rubCoda() { try { return JSON.parse(leggiLocale('renko_rubrica_coda') || '[]'); } catch (e) { return []; } }
   async function svuotaRubrica() { var c = rubCoda(); while (c.length) { await rpc('rubrica_salva', { p: c[0] }); c = rubCoda().slice(1); salvaLocale('renko_rubrica_coda', JSON.stringify(c)); } }
-  async function cercaRubrica(t) {
-    if (!Rete.giu()) try { await svuotaRubrica(); var r = await rpc('rubrica_cerca', { p_testo: t }); if (!t) { var vis = {}; salvaLocale('renko_rubrica', JSON.stringify(r.concat(rubLocale()).filter(function (x) { return vis[x.id] ? false : vis[x.id] = true; }).slice(0, 800))); } return r; } catch (e) { if (!isRete(e) || !await Rete.caduta()) { avviso(traduci(e), 'errore'); return []; } }
-    var n = t.replace(/\D/g, ''); t = t.toLowerCase(); return rubLocale().filter(function (x) { return !t || x.nome.toLowerCase().indexOf(t) >= 0 || n.length > 2 && (x.telefono || '').replace(/\D/g, '').indexOf(n) >= 0; }).slice(0, 40);
+  function perDigita(l, t) { var n = t.replace(/\D/g, ''); t = t.toLowerCase(); return l.filter(function (x) { return !t || x.nome.toLowerCase().indexOf(t) >= 0 || n.length > 2 && (x.telefono || '').replace(/\D/g, '').indexOf(n) >= 0; }); }
+  /* Clienti con card, dell'asporto e delle fatture insieme. Senza rete: card e asporto dalla copia sul dispositivo */
+  async function cercaTutti(t, tipo) {
+    if (!Rete.giu()) try {
+      await svuotaRubrica(); var r = await rpc('clienti_tutti', { p_testo: t, p_tipo: tipo || null, p_stato: tipo === 'card' ? 'attivo' : null, p_recenti: true, p_limite: 60 });
+      if (!t) rpc('rubrica_cerca', { p_testo: '' }).then(function (q) { var vis = {}; salvaLocale('renko_rubrica', JSON.stringify(q.concat(rubLocale()).filter(function (x) { return vis[x.id] ? false : vis[x.id] = true; }).slice(0, 800))); }, function () { /* resta la copia di prima */ });
+      return r.filter(function (x) { return x.tipo !== 'card' || x.stato === 'attivo'; });
+    } catch (e) { if (!isRete(e) || !await Rete.caduta()) { avviso(traduci(e), 'errore'); return []; } }
+    return clientiQui(t, tipo);
+  }
+  function clientiQui(t, tipo) {
+    var a = tipo && tipo !== 'asporto' ? [] : perDigita(rubLocale(), t).map(function (x) { return Object.assign({}, x, { tipo: 'asporto', dati: x }); }), c = tipo && tipo !== 'card' ? [] : Copia.cerca(t, 'attivo').map(function (x) { return { tipo: 'card', id: x.id, nome: (x.nome + ' ' + x.cognome).trim(), telefono: x.telefono, indirizzo: '', nota: '', codice: x.codice, saldo: x.saldo, dati: x }; }); return a.concat(c).slice(0, 60);
   }
   async function segnaCliente(x) {
     x = { id: x.id, nome: x.nome, telefono: x.telefono || '', indirizzo: x.indirizzo || '', nota: x.nota || '' }; salvaLocale('renko_rubrica', JSON.stringify([x].concat(rubLocale().filter(function (y) { return y.id !== x.id; })).slice(0, 800))); salvaLocale('renko_rubrica_coda', JSON.stringify(rubCoda().filter(function (y) { return y.id !== x.id; }).concat(x)));
     if (!Rete.giu()) try { await svuotaRubrica(); } catch (e) { if (!isRete(e)) avviso(traduci(e), 'errore'); }
   }
-  function modCliente(d, poi) {
-    var nuovoC = !d.id, az = [{ t: 'Indietro' }, { t: nuovoC ? 'Conferma cliente' : 'Salva', c: '', f: async function (v) { var x = { id: d.id || nuovoId(), nome: val(v, 'nome').trim(), telefono: val(v, 'telefono').trim(), indirizzo: val(v, 'indirizzo').trim(), nota: val(v, 'nota').trim() }; if (!x.nome) { avviso('Scrivi il nome.', 'errore'); return false; } await segnaCliente(x); setTimeout(function () { poi(x); }, 0); } }];
-    if (!nuovoC) az.unshift({ t: 'Elimina', c: 'rosso', f: async function () { if (!await chiedi('Eliminare ' + d.nome + '?', 'Gli asporti già fatti non cambiano.', 'Elimina', true)) return false; await rpc('rubrica_elimina', { p_id: d.id }); salvaLocale('renko_rubrica', JSON.stringify(rubLocale().filter(function (y) { return y.id !== d.id; }))); poi(null); } });
-    finestra(nuovoC ? 'Nuovo cliente' : 'Modifica cliente', '<div class="due">' + campo('Nome', 'nome', d.nome || '', 'maxlength="60" autocomplete="off"') + campo('Telefono', 'telefono', d.telefono || '', 'type="tel" maxlength="30" autocomplete="off"') + campo('Indirizzo', 'indirizzo', d.indirizzo || '', 'maxlength="120" autocomplete="off"') + campo('Nota sul cliente', 'nota', d.nota || '', 'maxlength="120" autocomplete="off"') + '</div>', az);
-  }
+  function modCliente(d, poi) { Comande.cliente(d, poi, segnaCliente, async function () { await rpc('rubrica_elimina', { p_id: d.id }); salvaLocale('renko_rubrica', JSON.stringify(rubLocale().filter(function (y) { return y.id !== d.id; }))); }); }
   function ritiroAsp(c) {
     if (!c) return; var d = asp ? new Date(asp.ritiro) : new Date(Math.ceil((Date.now() + 1200000) / 300000) * 300000); function due(n) { return ('0' + n).slice(-2); } function gg(x) { return x.getFullYear() + '-' + due(x.getMonth() + 1) + '-' + due(x.getDate()); }
     function leggi(v) { var x = new Date(val(v, 'giorno') + 'T' + val(v, 'ora')); if (isNaN(x)) { avviso('Scegli giorno e ora.', 'errore'); return null; } if (x < Date.now() - 3600000) { avviso('Quest’ora è già passata.', 'errore'); return null; } return Object.assign({}, asp || {}, { ritiro: x.toISOString(), cliente: { id: c.id, nome: c.nome, telefono: c.telefono || '', indirizzo: c.indirizzo || '' }, nota: val(v, 'nota').trim() }); }
@@ -283,10 +295,22 @@
     if (incassa) disConto(); else { try { await mettiSospeso(so); } catch (e) { disConto(); throw e; } nuovo(); contaSospesi(); }
     if (err.length) avviso('Asporto salvato, ma la comanda NON è uscita. ' + err.join('. ') + '. Apri l’asporto e premi Salva per riprovare.', 'errore'); else avviso('Asporto n. ' + a.numero + (incassa ? ' pronto da incassare' : ' salvato: ' + quandoAsp(a.ritiro))); if (incassa) conferma();
   }
+  /* Giorno per giorno: oggi (con quelli in ritardo), i sei giorni dopo, gli altri giorni con ordini e una data a scelta */
   async function elencoAsporti() {
-    if (vietata('asporti')) return; contaSospesi(); var qui = Rete.giu(), d = (qui ? await Rete.chiedi('sospesi', {}) : await ok(sb.from('sospesi').select('*').order('creato_il'))).filter(aspDi).sort(function (a, b) { return a.dati.asporto.ritiro < b.dati.asporto.ritiro ? -1 : 1; }), ug = '';
-    var v = finestra('Asporti', (qui ? '<p class="prova">Senza rete vedi solo gli asporti presi da quando manca.</p>' : '') + (d.map(function (c, i) { var a = c.dati.asporto, g = quandoAsp(a.ritiro).split(' alle ')[0], t = g === ug ? '' : '<h3>' + g.charAt(0).toUpperCase() + g.slice(1) + '</h3>'; ug = g; return t + '<div class="scelta aspR' + (new Date(a.ritiro) < Date.now() ? ' tardi' : '') + '"><b class="oraA">' + Comande.ora(a.ritiro) + '</b><span><b>n. ' + esc(a.numero) + ' · ' + esc(a.cliente.nome) + '</b><small>' + esc([a.cliente.telefono, a.cliente.indirizzo, a.nota, c.dati.righe.map(function (r) { return r.qta + ' ' + r.nome; }).join(', ')].filter(Boolean).join(' · ')) + '</small></span><span class="aspB"><b>' + eur(c.totale) + '</b><button class="btn piccolo chiaro" data-r="' + i + '">Ristampa</button><button class="btn piccolo chiaro" data-x="' + i + '">Elimina</button><button class="btn piccolo" data-i="' + i + '">Apri</button></span></div>'; }).join('') || '<p class="vuoto">Nessun asporto. Batti i prodotti e premi “Asporto”.</p>'), [{ t: 'Chiudi' }], 'larga');
-    $('.corpo', v).onclick = function (e) { var b = e.target.closest('button'); if (!b) return; conBlocco(b, async function () {
+    if (vietata('asporti')) return; contaSospesi(); var qui = Rete.giu(), d = (qui ? await Rete.chiedi('sospesi', {}) : await ok(sb.from('sospesi').select('*').order('creato_il'))).filter(aspDi).sort(function (a, b) { return a.dati.asporto.ritiro < b.dati.asporto.ritiro ? -1 : 1; });
+    var ora0 = new Date(), oggi = giornoDi(ora0), giorni = []; for (var q = 0; q < 7; q++) giorni.push(giornoDi(new Date(ora0.getFullYear(), ora0.getMonth(), ora0.getDate() + q, 12)));
+    function del(c) { var g = giornoDi(c.dati.asporto.ritiro); return g < oggi ? oggi : g; } d.forEach(function (c) { if (giorni.indexOf(del(c)) < 0) giorni.push(del(c)); }); giorni.sort();
+    var scelto = d.some(function (c) { return del(c) === oggi; }) ? oggi : '';
+    function nomeG(g) { var x = new Date(g + 'T12:00'); return g === giorni[0] ? 'Oggi' : g === giorni[1] ? 'Domani' : ['Dom', 'Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab'][x.getDay()] + ' ' + x.getDate() + '/' + (x.getMonth() + 1); }
+    var v = finestra('Asporti', (qui ? '<p class="prova">Senza rete vedi solo gli asporti presi da quando manca.</p>' : '') + '<div id="aGg"></div><div id="aEl"></div>', [{ t: 'Chiudi' }], 'larga');
+    function dis() {
+      var conta = function (g) { return d.filter(function (c) { return !g || del(c) === g; }).length; }, ug = '', l = d.filter(function (c) { return !scelto || del(c) === scelto; });
+      $('#aGg', v).innerHTML = '<div class="giorni">' + [''].concat(giorni).map(function (g) { var n = conta(g); return '<button type="button" data-g="' + g + '" aria-pressed="' + (g === scelto) + '"' + (n ? '' : ' class="zero"') + '>' + (g ? nomeG(g) : 'Tutti') + '<b>' + n + '</b></button>'; }).join('') + '<label>Altro giorno<input type="date" id="aDt" value="' + (scelto || '') + '"></label></div>';
+      $('#aEl', v).innerHTML = l.map(function (c) { var i = d.indexOf(c), a = c.dati.asporto, g = del(c), t = scelto || g === ug ? '' : '<h3>' + nomeG(g) + '</h3>', tardi = new Date(a.ritiro) < Date.now(); ug = g; return t + '<div class="scelta aspR' + (tardi ? ' tardi' : '') + '"><b class="oraA">' + Comande.ora(a.ritiro) + '</b><span><b>n. ' + esc(a.numero) + ' · ' + esc(a.cliente.nome) + '</b><small>' + esc([giornoDi(a.ritiro) < oggi ? 'era per il ' + giornoDi(a.ritiro).slice(8) + '/' + giornoDi(a.ritiro).slice(5, 7) : '', a.cliente.telefono, a.cliente.indirizzo, a.nota, c.dati.righe.map(function (r) { return r.qta + ' ' + r.nome; }).join(', ')].filter(Boolean).join(' · ')) + '</small></span><span class="aspB"><b>' + eur(c.totale) + '</b><button class="btn piccolo chiaro" data-r="' + i + '">Ristampa</button><button class="btn piccolo chiaro" data-x="' + i + '">Elimina</button><button class="btn piccolo" data-i="' + i + '">Apri</button></span></div>'; }).join('') || '<p class="vuoto">' + (d.length ? 'Nessun asporto per questo giorno.' : 'Nessun asporto. Batti i prodotti e premi “Asporto”.') + '</p>';
+      $('#aDt', v).onchange = function () { if (!this.value) return; scelto = this.value < oggi ? oggi : this.value; dis(); };
+    }
+    $('#aGg', v).onclick = function (e) { var b = e.target.closest('[data-g]'); if (b) { scelto = b.dataset.g; dis(); } }; dis();
+    $('#aEl', v).onclick = function (e) { var b = e.target.closest('button'); if (!b) return; conBlocco(b, async function () {
       var c = d[b.dataset.i || b.dataset.x || b.dataset.r], a = c.dati.asporto, voci = a.fatte || [], g, err = [];
       if (b.dataset.r) { g = comande({ righe: voci }, ctxAsp(a), true); for (var i = 0; i < g.length; i++) try { await EscPos.stampa(g[i].byte, EscPos.conStampante(g[i].st)); } catch (x) { err.push(g[i].st.nome + ': ' + x.message); } if (err.length) throw new Error('Non ristampata. ' + err.join('. ')); return avviso(g.length ? 'Comanda ristampata' : 'Questi prodotti non hanno un centro di produzione.', g.length ? '' : 'errore'); }
       if (b.dataset.x) { if (!puo('annulla') || !await chiedi('Eliminare l’asporto n. ' + a.numero + ' di ' + a.cliente.nome + '?', 'La cucina riceve l’annullo.', 'Elimina', true)) return; v.chiudi(); if (!await togliSospeso(c, qui)) return avviso('Questo asporto è già stato aperto da un’altra cassa.', 'errore'); g = comande({ righe: voci.map(function (x) { return Object.assign({}, x, { storno: true }); }) }, ctxAsp(a, 'ANNULLATO')); for (var j = 0; j < g.length; j++) try { await EscPos.stampa(g[j].byte, EscPos.conStampante(g[j].st)); } catch (x) { err.push(g[j].st.nome + ': ' + x.message); } return avviso(err.length ? 'Asporto eliminato, ma la cucina NON è stata avvisata. ' + err.join('. ') : 'Asporto eliminato', err.length ? 'errore' : ''); }
@@ -347,7 +371,12 @@
     return rpc('staff_cerca_clienti', { p_testo: t, p_stato: stato || null }).then(function (d) { arrivato = true; metti(d); return d; }, function (e) { if (l.length || !valido()) return l; dove.innerHTML = '<p class="vuoto">' + esc(traduci(e)) + '</p>'; return l; });
   }
   function cercaCliente(poi) { if (!poi && vietata('cliente')) return;
-    if (bloccato(true)) return; var giro = 0, timer;
+    if (bloccato(true)) return;
+    if (!poi) return sceltaCliente('Cerca cliente', function (x) {
+      if (x.tipo === 'card') return !!scegli(x.dati); if (x.tipo === 'fattura') { if (vietata('fattura')) return false; return conFattura(x.dati); }
+      if (tav || !righe.length || ripreso) { avviso(tav || ripreso ? 'È un cliente dell’asporto: per un ordine torna al banco con un conto nuovo.' : 'È un cliente dell’asporto: batti prima i prodotti, poi premi “Asporto”.'); return false; } if (vietata('asporto')) return false; segnaCliente(x); setTimeout(function () { ritiroAsp(x); }, 0);
+    });
+    var giro = 0, timer;
     var v = finestra('Cerca cliente', '<input id="q" placeholder="Nome, telefono, email o numero card" autocomplete="off"><div id="ris" style="margin-top:12px;min-height:220px"></div>', [{ t: 'Chiudi' }], 'larga');
     async function cerca() {
       var g = ++giro, t = $('#q', v).value.trim(); if (/^rc[0-9a-f]{32}$/i.test(t)) { if (await daToken(t)) v.chiudi(); else $('#q', v).value = ''; return; }
@@ -471,7 +500,8 @@
   function chiediCf() {
     if (bloccato(true)) return; finestra('Scontrino parlante', campo('Codice fiscale o partita IVA del cliente', 'cf', doc.cf, 'maxlength="18" autocomplete="off" autocapitalize="characters" placeholder="Anche con il lettore della tessera sanitaria"') + '<p class="nota">Esce stampato sullo scontrino fiscale di questo conto.</p>', [{ t: 'Indietro' }, { t: 'Metti sullo scontrino', c: '', f: function (v) { var c = Fatture.pulisci(val(v, 'cf')); if (!Fatture.cfOk(c)) { avviso('Codice fiscale o partita IVA non validi: controlla i caratteri.', 'errore'); return false; } doc = { cf: c, int: null }; salvaStato(); disConto(); } }]);
   }
-  function chiediFattura() { if (bloccato(true)) return; if (Rete.giu()) return avviso('Senza rete la fattura non si può fare: emetti lo scontrino e falla dopo da Movimenti.', 'errore'); Fatture.scegli('Fattura: cerca il cliente', function (k) { doc = { cf: '', int: k }; salvaStato(); disConto(); avviso('Adesso scegli il pagamento: esce la fattura al posto dello scontrino.'); }); }
+  function chiediFattura() { if (bloccato(true)) return; if (Rete.giu()) return avviso('Senza rete la fattura non si può fare: emetti lo scontrino e falla dopo da Movimenti.', 'errore'); Fatture.scegli('Fattura: cerca il cliente', conFattura); }
+  function conFattura(k) { doc = { cf: '', int: k }; salvaStato(); disConto(); avviso('Adesso scegli il pagamento: esce la fattura al posto dello scontrino.'); }
   /* Quello che accompagna la vendita: codice fiscale, fattura, conto non fiscale che si sta fiscalizzando */
   function extraVendita(par) {
     var e = {}; if (doc.int) e.fattura = doc.int.id; else if (doc.cf) e.cf = doc.cf;

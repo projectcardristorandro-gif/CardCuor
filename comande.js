@@ -127,5 +127,14 @@ var Comande = (function () {
     el.onclick = function (e) { var b = e.target.closest('[data-cen],[data-v],[data-t]'); if (!b) return; if (b.dataset.v) return modifica(b.dataset.v); if (b.dataset.t) { tipo = b.dataset.t; return dis(); } centro(b.dataset.cen === '' ? null : D.stampanti[b.dataset.cen], D, carica); };
     carica();
   }
-  return { prepara: prepara, avanti: avanti, centri: centri, impostazioni: impostazioni, centro: centro, descrivi: descrivi, giorno: giorno, ora: ora };
+  /* ---- clienti: etichette e scheda di quelli dell'asporto, uguali in cassa e in Admin */
+  var TIPI = [['', 'Tutti'], ['card', 'Card'], ['asporto', 'Asporto'], ['fattura', 'Fatture']];
+  function tipi(t) { return '<div class="segmenti tipiC">' + TIPI.map(function (x) { return '<button type="button" data-tipo="' + x[0] + '" aria-pressed="' + (x[0] === t) + '">' + x[1] + '</button>'; }).join('') + '</div>'; }
+  function tipoCliente(t) { return '<span class="tipoC ' + t + '">' + { card: 'Card', asporto: 'Asporto', fattura: 'Fattura' }[t] + '</span>'; }
+  function cliente(d, poi, salva, elimina) {
+    var nuovo = !d.id, az = [{ t: 'Indietro' }, { t: nuovo ? 'Conferma cliente' : 'Salva', c: '', f: async function (v) { var x = { id: d.id || nuovoId(), nome: val(v, 'nome').trim(), telefono: val(v, 'telefono').trim(), indirizzo: val(v, 'indirizzo').trim(), nota: val(v, 'nota').trim() }; if (!x.nome) { avviso('Scrivi il nome.', 'errore'); return false; } await salva(x); setTimeout(function () { poi(x); }, 0); } }];
+    if (!nuovo) az.unshift({ t: 'Elimina', c: 'rosso', f: async function () { if (!await chiedi('Eliminare ' + d.nome + '?', 'Gli asporti già fatti non cambiano.', 'Elimina', true)) return false; await elimina(); poi(null); } });
+    finestra(nuovo ? 'Nuovo cliente' : 'Modifica cliente', '<div class="due">' + campo('Nome', 'nome', d.nome || '', 'maxlength="60" autocomplete="off"') + campo('Telefono', 'telefono', d.telefono || '', 'type="tel" maxlength="30" autocomplete="off"') + campo('Indirizzo', 'indirizzo', d.indirizzo || '', 'maxlength="120" autocomplete="off"') + campo('Nota sul cliente', 'nota', d.nota || '', 'maxlength="120" autocomplete="off"') + '</div>', az);
+  }
+  return { tipi: tipi, tipoCliente: tipoCliente, cliente: cliente, prepara: prepara, avanti: avanti, centri: centri, impostazioni: impostazioni, centro: centro, descrivi: descrivi, giorno: giorno, ora: ora };
 })();
