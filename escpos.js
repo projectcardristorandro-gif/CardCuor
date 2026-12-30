@@ -122,6 +122,7 @@ var EscPos = (function () {
       if (!window.CassaBridge.fiscale) return si({ esito: 'errore', messaggio: 'questa versione dell’app non stampa sulla fiscale: aggiornala', rif: '' });
       if (['scontrino', 'iva', 'annullo', 'gestionale'].indexOf(lavoro.azione) >= 0) { var an = lavoro.azione === 'annullo', nuovo = lavoro.azione === 'gestionale' || !!lavoro.cf, min = window.CassaBridge.windows ? [2, nuovo ? 8 : an ? 5 : 2] : nuovo ? [2, 2] : [1, an ? 4 : 2], ver = String(window.CassaBridge.versione()).split('.').map(Number);
         if (ver[0] < min[0] || ver[0] === min[0] && ver[1] < min[1]) return si({ esito: 'errore', messaggio: 'aggiorna l’app alla versione ' + min.join('.') + '.0 per ' + (nuovo ? lavoro.cf ? 'lo scontrino parlante' : 'stampare i documenti sulla fiscale' : an ? 'stampare gli annulli' : 'usare i nuovi pagamenti'), rif: '' }); }
+      if (lavoro.azione === 'cassetto') { var vc = String(window.CassaBridge.versione()).split('.').map(Number), mc = window.CassaBridge.windows ? [2, 10] : [2, 4]; if (vc[0] < mc[0] || vc[0] === mc[0] && vc[1] < mc[1]) return si({ esito: 'errore', messaggio: 'aggiorna l’app alla versione ' + mc.join('.') + '.0 per aprire il cassetto dalla fiscale', rif: '' }); }
       if (!window.CassaBridge.windows && (ver && (ver[0] < 1 || ver[0] === 1 && ver[1] < 3))) (lavoro.righe || []).forEach(function (x) { if (x.breve) x.nome = x.breve; });      // app Android vecchia: tutto nella descrizione
       /* Note sotto il prodotto: le app piu' vecchie le sanno mettere solo sopra */
       var va = String(window.CassaBridge.versione()).split('.').map(Number), mn = window.CassaBridge.windows ? [2, 9] : [2, 3]; if (va[0] < mn[0] || va[0] === mn[0] && va[1] < mn[1]) (lavoro.righe || []).forEach(function (x) { if (x.sotto && x.sotto.length) x.dettagli = (x.dettagli || []).concat(x.sotto); });
@@ -131,6 +132,8 @@ var EscPos = (function () {
   }
   function fiscaleComando(azione, i) { return fiscale({ azione: azione, protocollo: i.fiscale_protocollo, ip: i.fiscale_ip, porta: i.fiscale_porta, fissa: !!i.fiscale_id }); }
   /* Preconti, conti, copie e letture: ESC/POS oppure documento gestionale sulla fiscale, come scelto in Impostazioni */
+  /* Impulso del cassetto collegato alla stampante ESC/POS */
+  function cassetto(i) { return stampa([0x1B, 0x70, 0, 25, 250], i); }
   function suFiscale(i) { return i.documenti_su === 'fiscale' && !!i.fiscale_protocollo && i.fiscale_protocollo !== 'nessuna'; }
   function doppio(f) { return function () { var a = Array.prototype.slice.call(arguments), s = f.apply(null, a); s.stretto = function () { piatto = true; try { return f.apply(null, a.map(function (x) { return x && x.nome_negozio !== undefined ? Object.assign({}, x, { stampante_colonne: 32 }) : x; })); } finally { piatto = false; } }; return s; }; }
   async function documento(s, i, forza) {
@@ -138,5 +141,5 @@ var EscPos = (function () {
     var r = await fiscale({ azione: 'gestionale', protocollo: i.fiscale_protocollo, ip: i.fiscale_ip, porta: i.fiscale_porta, fissa: !!i.fiscale_id, coda: l }); if (r.esito !== 'emesso') throw new Error(r.messaggio);
   }
   preconto = doppio(preconto); conto = doppio(conto); contoNf = doppio(contoNf); fattura = doppio(fattura); saldo = doppio(saldo); statistiche = doppio(statistiche); ricarica = doppio(ricarica);
-  return { fiscale: fiscale, fiscaleComando: fiscaleComando, documento: documento, suFiscale: suFiscale, contoNf: contoNf, fattura: fattura, preconto: preconto, avvisoCucina: avvisoCucina, avanti: avanti, ricarica: ricarica, pronto: pronto, manca: function () { return MANCA; }, comanda: comanda, saldo: saldo, statistiche: statistiche, conStampante: conStampante, conto: conto, prova: prova, stampa: stampa };
+  return { cassetto: cassetto, fiscale: fiscale, fiscaleComando: fiscaleComando, documento: documento, suFiscale: suFiscale, contoNf: contoNf, fattura: fattura, preconto: preconto, avvisoCucina: avvisoCucina, avanti: avanti, ricarica: ricarica, pronto: pronto, manca: function () { return MANCA; }, comanda: comanda, saldo: saldo, statistiche: statistiche, conStampante: conStampante, conto: conto, prova: prova, stampa: stampa };
 })();
