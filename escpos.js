@@ -4,25 +4,28 @@ var EscPos = (function () {
   function pulisci(t) { return String(t === null || t === undefined ? '' : t).replace(/€/g, 'EUR').replace(/[’‘`]/g, "'").replace(/[“”]/g, '"').replace(/[–—]/g, '-').replace(/[\x00-\x09\x0b-\x1f\x7f]/g, ' '); }
   var piatto = false;                                              // sulla fiscale il testo e' tutto della stessa grandezza
   function crea(col) {
-    var b = [0x1B, 0x40, 0x1B, 0x74, 2], testo = [];             // reset, tabella PC850
+    var b = [0x1B, 0x40, 0x1B, 0x74, 2], testo = [], disegno = [];             // reset, tabella PC850
+    /* op.g: 1 normale, 2 alta, 3 larga, 4 grande, 5 molto grande */
+    function misura(op) { return piatto ? [1, 1] : [0, [1, 1], [1, 2], [2, 1], [2, 2], [3, 3]][op.g || (op.grande ? 4 : 1)]; }
     function byte(s) { for (var i = 0; i < s.length; i++) { var c = s.charAt(i), n = s.charCodeAt(i); b.push(n < 127 ? n : (MAPPA[c] || 63)); } }
     var o = {
       riga: function (t, op) {
-        op = op || {}; var l = op.grande && !piatto ? Math.floor(col / 2) : col;
+        op = op || {}; var m = misura(op), l = Math.floor(col / m[0]);
         pulisci(t).split('\n').forEach(function (p) {
           do { var s = p.slice(0, l); if (p.length > l && s.lastIndexOf(' ') > l / 2) s = s.slice(0, s.lastIndexOf(' ')); p = p.slice(s.length).replace(/^ /, '');
-            b.push(0x1B, 0x61, op.centro ? 1 : 0, 0x1B, 0x45, op.forte || op.grande ? 1 : 0, 0x1D, 0x21, op.grande ? 0x11 : 0); byte(s); b.push(10);
+            b.push(0x1B, 0x61, op.centro ? 1 : 0, 0x1B, 0x45, op.forte || op.grande ? 1 : 0, 0x1D, 0x21, op.g ? (m[0] - 1) * 16 + m[1] - 1 : op.grande ? 0x11 : 0); byte(s); b.push(10); disegno.push({ t: s, g: op.g || (op.grande ? 4 : 1), b: !!(op.forte || op.grande), c: !!op.centro });
             testo.push((op.centro ? new Array(Math.max(0, Math.floor((col - s.length) / 2)) + 1).join(' ') : '') + s);
           } while (p.length);
         }); return o;
       },
       coppia: function (a, z, op) {
-        op = op || {}; var l = op.grande && !piatto ? Math.floor(col / 2) : col; a = pulisci(a); z = pulisci(z);
+        op = op || {}; var l = Math.floor(col / misura(op)[0]); a = pulisci(a); z = pulisci(z);
         if (a.length + z.length + 1 > l) { o.riga(a, op); a = ''; }
         return o.riga(a + new Array(Math.max(1, l - a.length - z.length) + 1).join(' ') + z, op);
       },
       linea: function () { return o.riga(new Array(col + 1).join('-')); },
-      fine: function () { b.push(0x1B, 0x64, 4, 0x1D, 0x56, 66, 0); return { byte: b, testo: testo.join('\n') }; }
+      taglia: function () { b.push(0x1B, 0x64, 4, 0x1D, 0x56, 66, 0); testo.push('- - - TAGLIO - - -'); disegno.push({ taglio: true }); return o; },
+      fine: function () { b.push(0x1B, 0x64, 4, 0x1D, 0x56, 66, 0); return { byte: b, testo: testo.join('\n'), disegno: disegno }; }
     }; return o;
   }
   function conto(c, i, copia) {
@@ -65,18 +68,6 @@ var EscPos = (function () {
     p.riga(n(c), { centro: true, forte: true }); p.riga(c.indirizzo + ', ' + c.cap + ' ' + c.comune + ' ' + c.provincia, { centro: true }); p.riga('P.IVA ' + c.piva, { centro: true }); p.linea(); p.riga(f.tipo === 'TD04' ? 'NOTA DI CREDITO' : 'FATTURA', { centro: true, grande: true }); p.coppia('N. ' + f.numero_doc, String(f.data).slice(0, 10).split('-').reverse().join('/'), { forte: true }); p.riga('Copia di cortesia, senza valore fiscale. L\'originale e\' il file inviato a SDI.'); p.linea();
     p.riga(n(k), { forte: true }); p.riga(k.indirizzo + ', ' + k.cap + ' ' + k.comune + ' ' + k.provincia); if (k.piva) p.riga('P.IVA ' + k.piva); if (k.cf) p.riga('C.F. ' + k.cf); p.linea();
     f.righe.forEach(function (r) { p.coppia(r.qta + ' x ' + r.nome, num(r.lordo)); }); p.linea(); f.riepilogo.forEach(function (g) { p.coppia('Imponibile ' + (Number(g.iva) ? num(g.iva) + '%' : g.natura), num(g.imponibile)); p.coppia('IVA', num(g.imposta)); }); p.coppia('TOTALE EUR', num(f.totale), { grande: true }); f.pagamenti.forEach(function (x) { p.coppia(x.nome, num(x.importo)); }); if (f.scontrino) p.riga('Rif. scontrino ' + f.scontrino.testo + ' del ' + f.scontrino.data.split('-').reverse().join('/')); if (f.causale) p.riga(f.causale); return p.fine();
-  }
-  function comanda(c, righe, st, copia) {
-    var p = crea(Number(st.colonne) || 48); p.riga(st.nome, { centro: true, grande: true }); if (copia) p.riga('*** RISTAMPA ***', { centro: true, forte: true });
-    if (c.titolo) { p.riga(c.titolo, { centro: true, grande: true }); p.coppia(c.sala + (c.coperti ? ' - coperti ' + c.coperti : ''), dataOra(c.creato_il).slice(-5), { forte: true }); }
-    else p.coppia((c.tavolo ? 'Tavolo ' + c.tavolo + ' - ' : '') + 'Conto n. ' + c.numero, dataOra(c.creato_il).slice(-5), { forte: true });
-    p.riga([c.cliente, c.operatore].filter(Boolean).join(' - ')); p.linea();
-    var turni = righe.some(function (r) { return r.turno > 1; }), ut = 0;
-    righe.slice().sort(function (a, b) { return (b.storno ? 1 : 0) - (a.storno ? 1 : 0) || (a.turno || 1) - (b.turno || 1); }).forEach(function (r) { var tr = r.storno ? -1 : r.turno || 1; if (turni && tr > 0 && tr !== ut) p.riga('----- TURNO ' + tr + ' -----', { centro: true, forte: true }); ut = tr; p.riga((r.storno ? 'ANNULLA ' : '') + r.qta + ' x ' + r.nome, { grande: true }); if (r.varianti) p.riga('  + ' + r.varianti, { forte: true }); if (r.nota) p.riga('  ' + r.nota, { forte: true }); }); p.linea(); return p.fine();
-  }
-  function avanti(t, righe, st) {
-    var p = crea(Number(st.colonne) || 48); p.riga(st.nome, { centro: true, forte: true }); p.linea(); p.riga('AVANTI TURNO ' + t.turno, { centro: true, grande: true }); p.riga('TAVOLO ' + t.nome, { centro: true, grande: true }); p.linea();
-    righe.forEach(function (r) { p.riga(r.qta + ' x ' + r.nome, { forte: true }); if (r.varianti) p.riga('  + ' + r.varianti); if (r.nota) p.riga('  ' + r.nota); }); p.linea(); p.coppia(t.operatore, dataOra(new Date()).slice(-5)); return p.fine();
   }
   function avvisoCucina(testo, operatore, st) { var p = crea(Number(st.colonne) || 48); p.riga(st.nome, { centro: true, forte: true }); p.linea(); p.riga(testo, { grande: true, centro: true }); p.linea(); p.coppia(operatore, dataOra(new Date()).slice(-5)); return p.fine(); }
   function saldo(c, mov, i) {
@@ -141,5 +132,5 @@ var EscPos = (function () {
     var r = await fiscale({ azione: 'gestionale', protocollo: i.fiscale_protocollo, ip: i.fiscale_ip, porta: i.fiscale_porta, fissa: !!i.fiscale_id, coda: l }); if (r.esito !== 'emesso') throw new Error(r.messaggio);
   }
   preconto = doppio(preconto); conto = doppio(conto); contoNf = doppio(contoNf); fattura = doppio(fattura); saldo = doppio(saldo); statistiche = doppio(statistiche); ricarica = doppio(ricarica);
-  return { cassetto: cassetto, fiscale: fiscale, fiscaleComando: fiscaleComando, documento: documento, suFiscale: suFiscale, contoNf: contoNf, fattura: fattura, preconto: preconto, avvisoCucina: avvisoCucina, avanti: avanti, ricarica: ricarica, pronto: pronto, manca: function () { return MANCA; }, comanda: comanda, saldo: saldo, statistiche: statistiche, conStampante: conStampante, conto: conto, prova: prova, stampa: stampa };
+  return { cassetto: cassetto, fiscale: fiscale, fiscaleComando: fiscaleComando, documento: documento, suFiscale: suFiscale, contoNf: contoNf, fattura: fattura, preconto: preconto, avvisoCucina: avvisoCucina, crea: crea, ricarica: ricarica, pronto: pronto, manca: function () { return MANCA; }, saldo: saldo, statistiche: statistiche, conStampante: conStampante, conto: conto, prova: prova, stampa: stampa };
 })();

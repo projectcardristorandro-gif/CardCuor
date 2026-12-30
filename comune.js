@@ -1,5 +1,5 @@
-/* Renko Card 2.4.0 - funzioni comuni */
-var VERSIONE = '2.4.0';
+/* Renko Card 2.5.0 - funzioni comuni */
+var VERSIONE = '2.5.0';
 var sb = null;
 function $(s, r) { return (r || document).querySelector(s); }
 function $$(s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); }
@@ -243,4 +243,4 @@ var PERMESSI = { archivi: 'Archivi, sala e layout', statistiche: 'Statistiche e 
 var PERMESSI_OP = { incassa: 'Incassare i conti', ricarica: 'Caricare credito in contanti sulle card', prezzo: 'Battere a prezzo libero', non_riscosso: 'Usare Non riscosso e Sconto a pagare', togli: 'Togliere dal tavolo ciò che è già in cucina', sconto: PERMESSI.sconto, annulla: PERMESSI.annulla, statistiche: PERMESSI.statistiche, chiusura: PERMESSI.chiusura, archivi: PERMESSI.archivi };
 /* Voci del menu e funzioni che si possono togliere al singolo cassiere */
 var BLOCCHI_MENU = { m_impostazioni: 'Impostazioni', m_archivi: 'Archivi', m_layout: 'Modifica layout', m_saldo: 'Saldo cliente', cassetto: 'Apri cassetto', m_aggiorna: 'Aggiorna prodotti', m_dispositivi: 'Dispositivi in rete', m_permessi: 'Permessi del tablet', m_stampanti: 'Prova stampanti', m_sblocca: 'Sblocca fiscale', m_camera: 'Cambia fotocamera', m_esci: 'Esci' };
-var BLOCCHI_FUN = { preconto: 'Preconto', dividi: 'Dividi conto', romana: 'Alla romana', sospendi: 'Sospendi', svuota: 'Svuota conto', conto: 'Conto non fiscale', cf: 'C.F. / P.IVA', fattura: 'Fattura', sospesi: 'Conti sospesi', movimenti: 'Movimenti fiscali', conti: 'Conti da fiscalizzare', fatture: 'Elenco fatture', cerca: 'Cerca prodotto', cliente: 'Cerca cliente', qr: 'Leggi QR', comanda: 'Invia comanda', avanti: 'Avanti turno', comande: 'Registro comande', sposta: 'Sposta e unisci tavolo', collega: 'Collega tavolo', libera: 'Libera tavolo' };
+var BLOCCHI_FUN = { preconto: 'Preconto', dividi: 'Dividi conto', romana: 'Alla romana', sospendi: 'Sospendi', asporto: 'Asporto', asporti: 'Elenco asporti', svuota: 'Svuota conto', conto: 'Conto non fiscale', cf: 'C.F. / P.IVA', fattura: 'Fattura', sospesi: 'Conti sospesi', movimenti: 'Movimenti fiscali', conti: 'Conti da fiscalizzare', fatture: 'Elenco fatture', cerca: 'Cerca prodotto', cliente: 'Cerca cliente', qr: 'Leggi QR', comanda: 'Invia comanda', avanti: 'Avanti turno', comande: 'Registro comande', sposta: 'Sposta e unisci tavolo', collega: 'Collega tavolo', libera: 'Libera tavolo' };

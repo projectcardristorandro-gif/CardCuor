@@ -2,7 +2,7 @@
    Stessa pagina in admin e nella cassa. */
 var Archivi = (function () {
   var V, D = {}, sez = 'categorie', catId = null, giro = 0;
-  var SEZ = [['categorie', 'Categorie e prodotti'], ['varianti', 'Varianti'], ['aliquote', 'Aliquote IVA'], ['pagamenti', 'Pagamenti'], ['stampanti', 'Stampanti comande']];
+  var SEZ = [['categorie', 'Categorie e prodotti'], ['varianti', 'Varianti'], ['aliquote', 'Aliquote IVA'], ['pagamenti', 'Pagamenti'], ['stampanti', 'Centri di produzione']];
   function apri(dove) { V = dove; catId = null; sez = 'categorie'; carica(); }
   async function carica() {
     var g = ++giro, k = window.Rete && Rete.preso('cat'), prima = ''; if (!V.innerHTML && k) { var c = k.r; D = { categorie: c[1], prodotti: c[2], varianti: c[3], aliquote: c[7], stampanti: c[4], pagamenti: c[5] }; prima = JSON.stringify(D); disegna(); } if (!V.innerHTML || !$('.sezioni', V)) V.innerHTML = '<p class="vuoto">Caricamento…</p>';
@@ -57,14 +57,14 @@ var Archivi = (function () {
   function modProdotto(p, c, n) {
     var nuovo = !p; p = p || { nome: '', prezzo: '', attivo: true, ordine: n, categoria_id: c.id };
     async function registra(v) {
-      var lib = flag(v, 'libero'), z = lib ? 0 : leggiImporto(val(v, 'prezzo')), d = { nome: val(v, 'nome').trim(), prezzo: z, prezzo_libero: lib, coperto: flag(v, 'coperto'), categoria_id: val(v, 'cat'), aliquota_id: val(v, 'iva') || null, barcode: val(v, 'barcode').trim() || null, colore: flag(v, 'usa') ? val(v, 'colore') : null, attivo: flag(v, 'attivo'), ordine: p.ordine };
+      var lib = flag(v, 'libero'), z = lib ? 0 : leggiImporto(val(v, 'prezzo')), d = { nome: val(v, 'nome').trim(), prezzo: z, prezzo_libero: lib, coperto: flag(v, 'coperto'), categoria_id: val(v, 'cat'), aliquota_id: val(v, 'iva') || null, barcode: val(v, 'barcode').trim() || null, stampante2_id: val(v, 'stampante2') || null, ingredienti: val(v, 'ingredienti').trim(), colore: flag(v, 'usa') ? val(v, 'colore') : null, attivo: flag(v, 'attivo'), ordine: p.ordine };
       if (lib && d.coperto) { avviso('Un coperto deve avere il suo prezzo: togli “Prezzo libero”.', 'errore'); return false; }
       if (!d.nome || !(z >= 0)) { avviso('Controlla nome e prezzo.', 'errore'); return false; }
       try { await salva('prodotti', p.id, d); } catch (e) { if (e.code === '23505') throw new Error('Questo codice a barre è già usato da un altro prodotto.'); throw e; }
     }
     var az = [{ t: 'Annulla' }, { t: 'Salva', c: '', f: registra }];
     if (nuovo) az.splice(1, 0, { t: 'Salva e aggiungi altro', f: async function (v) { if (await registra(v) === false) return false; setTimeout(function () { modProdotto(null, c, n + 1); }, 0); } }); else az.unshift(elimina('prodotti', p, 'I conti già fatti restano invariati.'));
-    finestra(nuovo ? 'Nuovo prodotto in ' + c.nome : 'Modifica prodotto', '<div class="due">' + campo('Nome', 'nome', p.nome, 'maxlength="60"') + campo('Prezzo €', 'prezzo', p.prezzo === '' ? '' : num(p.prezzo), 'inputmode="decimal"') + scelta('Categoria', 'cat', p.categoria_id, opz(D.categorie)) + scelta('IVA', 'iva', p.aliquota_id, opz(D.aliquote, 'Come la categoria')) + '</div>' + campo('Codice a barre (facoltativo)', 'barcode', p.barcode, 'maxlength="40"') + spunta('Prezzo libero: si digita in cassa', 'libero', p.prezzo_libero) + spunta('È un coperto: entra da solo quando apro un tavolo', 'coperto', p.coperto) + spunta('Visibile in cassa', 'attivo', p.attivo) + spunta('Usa un colore diverso dalla categoria', 'usa', p.colore) + colori(p.colore || c.colore), az, 'larga'); legaColori();
+    finestra(nuovo ? 'Nuovo prodotto in ' + c.nome : 'Modifica prodotto', '<div class="due">' + campo('Nome', 'nome', p.nome, 'maxlength="60"') + campo('Prezzo €', 'prezzo', p.prezzo === '' ? '' : num(p.prezzo), 'inputmode="decimal"') + scelta('Categoria', 'cat', p.categoria_id, opz(D.categorie)) + scelta('IVA', 'iva', p.aliquota_id, opz(D.aliquote, 'Come la categoria')) + scelta('Secondo centro di produzione', 'stampante2', p.stampante2_id, opz(D.stampanti, 'Nessuno, solo quello della categoria')) + campo('Codice a barre (facoltativo)', 'barcode', p.barcode, 'maxlength="40"') + '</div>' + campo('Ingredienti, per la comanda (facoltativo)', 'ingredienti', p.ingredienti || '', 'maxlength="200"') + spunta('Prezzo libero: si digita in cassa', 'libero', p.prezzo_libero) + spunta('È un coperto: entra da solo quando apro un tavolo', 'coperto', p.coperto) + spunta('Visibile in cassa', 'attivo', p.attivo) + spunta('Usa un colore diverso dalla categoria', 'usa', p.colore) + colori(p.colore || c.colore), az, 'larga'); legaColori();
   }
   function varianti() {
     var l = D.varianti;
@@ -89,12 +89,8 @@ var Archivi = (function () {
   }
   function stampanti() {
     var l = D.stampanti;
-    $('#arc').innerHTML = '<div class="testata"><h1>Stampanti comande</h1><button class="btn" id="nuovo">Nuova stampante</button></div><p class="nota">Per esempio Bar o Cucina. Poi, nella categoria, scegli su quale stampare. Quella dello scontrino si imposta in Impostazioni.</p>' + tabella(['Nome', 'Indirizzo', 'Carta', 'Ordine', ''], l.map(function (x, i) { return '<tr><td><b>' + esc(x.nome) + '</b></td><td>' + esc(x.ip) + ':' + x.porta + '</td><td>' + (x.colonne === 32 ? '58' : '80') + ' mm</td>' + coda(i, l); }), 'Nessuna stampante comande.');
-    function mod(x) { var nuovo = !x; x = x || { nome: '', ip: '', porta: 9100, colonne: 48, ordine: l.length };
-      function leggi(v) { var d = { nome: val(v, 'nome').trim(), ip: val(v, 'ip').trim(), porta: Number(val(v, 'porta')), colonne: Number(val(v, 'colonne')), ordine: x.ordine }; if (!d.nome || !/^\d{1,3}(\.\d{1,3}){3}$/.test(d.ip) || !(d.porta > 0 && d.porta < 65536)) { avviso('Controlla nome, IP e porta.', 'errore'); return null; } return d; }
-      var az = [{ t: 'Annulla' }, { t: 'Salva', c: '', f: async function (v) { var d = leggi(v); if (!d) return false; await salva('stampanti', x.id, d); } }];
-      if (window.CassaBridge) az.splice(1, 0, { t: 'Prova stampa', f: async function (v) { var d = leggi(v); if (d) { var s = EscPos.conStampante(d); await EscPos.stampa(EscPos.prova(s).byte, s); avviso('Stampa inviata'); } return false; } }); if (!nuovo) az.unshift(elimina('stampanti', x, 'Le categorie collegate non stamperanno più la comanda.'));
-      finestra(nuovo ? 'Nuova stampante' : 'Modifica stampante', campo('Nome', 'nome', x.nome, 'maxlength="20" placeholder="Cucina"') + '<div class="due">' + campo('Indirizzo IP', 'ip', x.ip, 'placeholder="192.168.0.113" inputmode="decimal"') + campo('Porta', 'porta', x.porta, 'type="number"') + '</div>' + scelta('Carta', 'colonne', x.colonne, [[48, '80 mm (48 caratteri)'], [42, '80 mm (42 caratteri)'], [32, '58 mm (32 caratteri)']]), az); }
+    $('#arc').innerHTML = '<div class="testata"><h1>Centri di produzione</h1><button class="btn" id="nuovo">Nuovo centro</button></div><p class="nota">Le stampanti delle comande, per esempio Bar o Cucina. Poi, nella categoria, scegli su quale stampare. L’aspetto della comanda si cambia in Impostazioni, Comande.</p>' + tabella(['Nome', 'Indirizzo', 'Regole', 'Ordine', ''], l.map(function (x, i) { return '<tr><td><b>' + esc(x.nome) + '</b></td><td>' + esc(x.ip) + ':' + x.porta + '</td><td>' + esc(Comande.descrivi(x, l)) + '</td>' + coda(i, l); }), 'Nessun centro di produzione.');
+    function mod(x) { Comande.centro(x, D, carica); }
     $('#nuovo').onclick = function () { mod(); }; azioniTab('stampanti', l, mod);
   }
   return { apri: apri };
