@@ -43,8 +43,8 @@
   async function mostraCassa() { Copia.carica().then(function () { Copia.sincronizza(); }); $('#accesso').innerHTML = ''; $('#app').hidden = false; Rete.collega({ dentro: true }); ripristina(); disegna(); if (tav && !inviato) await ricaricaTavolo(true); else if (!tav && !righe.length && !inviato && imp.apri_sala) Sala.apri(); }
   function usa(r) {
     var idF = (Lan.uno(Lan.mio) || {}).fiscale_id || null, f = (r[9] || []).filter(function (x) { return x.id === idF; })[0] || null, I = r[0];
-    Sala.ci(r[6].length > 0); aliq = r[7].map(function (a) { return Object.assign({}, a, { reparto: codiceFiscale(I, f, 'iva', a.id, a.reparto) }); }); imp = conFiscale(I, f); dopoRipristino(); cate = r[1].filter(function (c) { return c.attiva; }); prod = r[2].filter(function (p) { return p.attivo && cate.some(function (c) { return c.id === p.categoria_id; }); }); vari = r[3].filter(function (x) { return x.attiva; }); stam = r[4]; metodi = r[5].filter(function (x) { return x.attivo; }).map(function (m) { return Object.assign({}, m, { codice: codiceFiscale(I, f, 'pagamenti', m.id, m.codice) }); });
-    applicaColore(imp.colore); $('#negozio').textContent = imp.nome_negozio; layout = imp.layout || {}; applicaLayout(); if (!cate.some(function (c) { return c.id === catSel; })) catSel = cate.length ? cate[0].id : null;
+    Sala.ci(r[6].length > 0); aliq = r[7].map(function (a) { return Object.assign({}, a, { reparto: codiceFiscale(I, f, 'iva', a.id, a.reparto) }); }); imp = conFiscale(I, f); dopoRipristino(); cate = albero(r[1].filter(function (c) { return c.attiva; })); prod = r[2].filter(function (p) { return p.attivo && cate.some(function (c) { return c.id === p.categoria_id; }); }); vari = r[3].filter(function (x) { return x.attiva; }); stam = r[4]; metodi = r[5].filter(function (x) { return x.attivo; }).map(function (m) { return Object.assign({}, m, { codice: codiceFiscale(I, f, 'pagamenti', m.id, m.codice) }); });
+    applicaColore(imp.colore); $('#negozio').textContent = imp.nome_negozio; layout = imp.layout || {}; applicaLayout(); if (!cate.some(function (c) { return c.id === catSel; })) catSel = cate.length ? dentroCat(cate[0].id) : null;
   }
   /* Dopo il ripristino di un backup la copia tenuta qui per lavorare senza rete e' vecchia: si butta e si riscarica */
   function dopoRipristino() { var r = (imp.backup || {}).ripristinato || ''; if (Rete.giu() || r === (leggiLocale('renko_ripristino') || '')) return; salvaLocale('renko_ripristino', r); Copia.carica().then(Copia.svuota).then(function () { return Copia.sincronizza(); }).catch(function (e) { togliLocale('renko_ripristino'); console.warn('Copia locale: ' + traduci(e)); }); }
@@ -113,7 +113,7 @@
   /* I tasti: stessa funzione anche per la modifica del layout */
   function colonne(dove, fisse, minima) { return Math.max(1, Number(fisse) || Math.floor((dove.clientWidth - 14) / minima)); }
   function stileTasto(x, k, col, pos) { return 'background-color:' + esc(k) + ';color:' + esc(x.testo_colore || testoSu(k)) + ';--bordo:' + scurisci(k, 0.32) + ';' + (x.testo_dim ? 'font-size:' + Number(x.testo_dim) + 'px;' : '') + 'grid-column:' + (pos ? pos.c + 1 + '/' : '') + 'span ' + Math.min(x.largh || 1, col) + ';grid-row:' + (pos ? pos.r + 1 + '/' : '') + 'span ' + (x.alt || 1); }
-  function tastoCat(c, col) { return '<button data-c="' + c.id + '" aria-pressed="' + (c.id === catSel) + '" style="' + stileTasto(c, c.colore, col) + '"><span class="scr">' + esc(c.scritta || c.nome) + '</span></button>'; }
+  function tastoCat(c, col, scelta) { return '<button data-c="' + c.id + '" aria-pressed="' + (scelta === undefined ? c.id === catSel : scelta) + '" style="' + stileTasto(c, c.colore, col) + '"><span class="scr">' + esc(c.scritta || c.nome) + '</span></button>'; }
   function tastoProd(p, c, col, pos) { return '<button data-p="' + p.id + '" style="' + stileTasto(p, p.colore || c.colore, col, pos) + '"><span class="scr">' + esc(p.scritta || p.nome) + '</span><span class="prz">' + (p.prezzo_libero ? 'Prezzo libero' : eur(p.prezzo)) + '</span></button>'; }
   /* Pagamento, funzione o sala messi in mezzo ai prodotti */
   function tastoExtra(x, col, pos, mod) { var d = datiZona(x); if (!d && !mod) return ''; return '<button data-x="' + x.k + '" class="extra" style="' + stileTasto(x, x.colore || (d ? d.colore : '#8a9a9f'), col, pos) + '"><span class="scr">' + esc(x.scritta || (d ? d.nome : 'Non più disponibile')) + '</span></button>'; }
@@ -136,7 +136,15 @@
     var a = $('#app'), l = layout; a.classList.remove('cat-su', 'cat-giu', 'cat-dx'); if (l.cat_pos && l.cat_pos !== 'sx') a.classList.add('cat-' + l.cat_pos); a.classList.toggle('testo-centro', !!l.centro); a.classList.toggle('senza-prezzo', !!l.senza_prezzo);
     a.style.setProperty('--cat-l', (Number(l.cat_largh) || 158) + 'px'); a.style.setProperty('--cat-h', (Number(l.cat_alt) || 64) + 'px'); a.style.setProperty('--prod-h', (Number(l.prod_alt) || 96) + 'px');
   }
-  function disCat() { var g = griglie(); $('#cat').innerHTML = cate.map(function (c) { return tastoCat(c, g.cat); }).join(''); }
+  function disCat() { var g = griglie(); disCateg(cate, g.cat, false); }
+  /* Le principali nella barra; sopra i prodotti le sottocategorie di quella scelta. Il primo tasto e' la principale stessa, se ha prodotti suoi */
+  function disCateg(l, col, sempre) {
+    var c = l.filter(function (x) { return x.id === catSel; })[0], m = madre(c, l) || c, f = m ? figlie(m.id, l) : [], s = $('#sottoCat'); $('#cat').innerHTML = l.filter(function (x) { return !x.padre_id; }).map(function (x) { return tastoCat(x, col, !!m && x.id === m.id); }).join('');
+    s.hidden = !f.length; s.innerHTML = f.length ? (sempre || suoi(m.id) ? [Object.assign({}, m, { largh: 1, alt: 1 })] : []).concat(f).map(function (x) { return tastoCat(x, 6); }).join('') : '';
+  }
+  function suoi(id) { return prod.some(function (p) { return p.categoria_id === id; }) || !!(layout.plu && layout.plu[id] && layout.plu[id].x.length); }
+  /* Toccando una principale senza prodotti suoi si apre subito la sua prima sottocategoria */
+  function dentroCat(id) { var f = figlie(id, cate); return f.length && !suoi(id) ? f[0].id : id; }
   function disProd() {
     var g = griglie(), c = cate.filter(function (x) { return x.id === catSel; })[0], l = prod.filter(function (p) { return p.categoria_id === catSel; });
     if (layout.plu && layout.plu[catSel]) {
@@ -172,7 +180,7 @@
   /* Dopo un pagamento dall'esito incerto il conto non si tocca finche' non e' chiarito */
   function bloccato(anche) { if (inviato || pagando) { avviso('Prima completa la verifica del pagamento.', 'errore'); return true; } if (!anche && romana && romana.pagate) { avviso('Conto alla romana in corso: completa le quote.', 'errore'); return true; } return false; }
 
-  $('#cat').onclick = function (e) { var b = e.target.closest('[data-c]'); if (b) { catSel = b.dataset.c; disCat(); disProd(); var q = $('#prod'); q.scrollTop = 0; q.classList.remove('entra'); void q.offsetWidth; q.classList.add('entra'); } };
+  $('#cat').onclick = $('#sottoCat').onclick = function (e) { var b = e.target.closest('[data-c]'); if (b) { catSel = this.id === 'cat' ? dentroCat(b.dataset.c) : b.dataset.c; disCat(); disProd(); var q = $('#prod'); q.scrollTop = 0; q.classList.remove('entra'); void q.offsetWidth; q.classList.add('entra'); } };
   $('#prod').onclick = function (e) { var x = e.target.closest('[data-x]'); if (x) { if (!x.disabled) conBlocco(x, function () { return usaZona(delPlu(x.dataset.x)); }).then(accendi); return; } var b = e.target.closest('[data-p]'); if (b) { b.classList.remove('battuto'); void b.offsetWidth; b.classList.add('battuto'); aggiungi(b.dataset.p); } };
   function delPlu(k) { return layout.plu[catSel].x.filter(function (y) { return y.k === k; })[0]; }
   async function aggiungi(id) {
@@ -198,7 +206,7 @@
   function togliRiga(i) { annotaStorno(righe[i], righe[i].inv); righe.splice(i, 1); }
   function annotaStorno(r, n) { if (tav && n > 0 && !r.cop) tav.storni.push({ p: r.p, nome: r.nome, v: r.v.slice(), nota: r.nota, qta: n, t: r.t }); }
   function modificaRiga(i) {
-    var r = righe[i], p = trova(r.p), l = vari.filter(function (x) { return !x.categoria_id || x.categoria_id === p.categoria_id; });
+    var r = righe[i], p = trova(r.p), l = vari.filter(function (x) { return !x.categoria_id || x.categoria_id === p.categoria_id || x.categoria_id === (cate.filter(function (c) { return c.id === p.categoria_id; })[0] || {}).padre_id; });
     var v = finestra(r.nome, '<div class="due">' + campo('Quantità', 'qta', r.qta, 'type="number" min="1" max="999" inputmode="numeric"') + campo('Prezzo €', 'prezzo', num(r.prezzo), 'inputmode="decimal"' + (puo('prezzo', false) ? '' : ' disabled')) + '</div><div>' + campo('Nota', 'nota', r.nota, 'maxlength="120" placeholder="Per esempio: ben cotto"') + '</div>' + (tav && !r.cop ? scelta('Turno', 'turno', r.t || 1, Array.apply(null, Array(Math.min(9, ultimoTurno() + 1))).map(function (x, k) { return [k + 1, 'Turno ' + (k + 1)]; })) : '') + (l.length ? '<p class="nota">Varianti</p><div class="varianti">' + l.map(function (x) { return '<button type="button" data-v="' + x.id + '" aria-pressed="' + (r.v.indexOf(x.id) >= 0) + '">' + esc(x.nome) + (Number(x.prezzo) ? '<small>' + (x.prezzo > 0 ? '+' : '') + eur(x.prezzo) + '</small>' : '') + '</button>'; }).join('') + '</div>' : ''),
       [{ t: 'Togli dal conto', c: 'rosso', f: function () { if (inCucina(r, 0) && !puo('togli')) return false; if (r.cop && tav) tav.mano = true; togliRiga(i); if (!righe.length) sconto = null; memorizza(); disConto(); } }, { t: 'Indietro' }, { t: 'Salva', c: '', f: function (w) {
         var q = Number(val(w, 'qta')); if (!(q >= 1 && q <= 999 && q % 1 === 0)) { avviso('Quantità non valida.', 'errore'); return false; } var nv = $$('[data-v][aria-pressed=true]', w).map(function (b) { return b.dataset.v; });
@@ -984,7 +992,7 @@
   $('#bSala').onclick = function () { if (bloccato(true)) return; conBlocco(this, async function () { if (tav && !await lasciaTavolo()) return; Sala.apri(); }); };
   /* Quello che serve alla sala e alla modifica del layout */
   window.Cassa = { menuTavolo: menuTavolo, nomeDi: nomeDi, apriTavolo: apriTavolo, chiediCoperti: chiediCoperti, daQuanto: daQuanto, sospesa: sospesa, puo: puo, contoAperto: function () { return !tav && righe.length ? righe.length : 0; }, disp: DISP, imp: function () { return imp; }, prodotti: function () { return prod; }, categorie: function () { return cate; }, ricarica: async function () { await catalogo(); disegna(); },
-    tastoCat: tastoCat, tastoProd: tastoProd, griglie: griglie, layout: function (l) { if (l) { layout = l; applicaLayout(); } return layout; }, tastoExtra: tastoExtra, paginaPlu: paginaPlu, zona: zona, basso: basso, bassoBase: bassoBase, SOTTO: SOTTO, disZona: disZona, datiZona: datiZona, disTast: disTast, scelteZona: function (t) { return t === 'pag' ? metodi.filter(function (m) { return m.attivo; }).map(function (m) { return { t: 'pag', id: m.id }; }).concat(TAGLI_CONT.map(function (x) { return { t: 'cont', id: x }; })) : t === 'sala' ? saleTutte().map(function (x) { return { t: 'sala', id: x.id }; }) : Object.keys(FUNZIONI).map(function (k) { return { t: 'fun', id: k }; }); }, categoria: function (id) { if (id) catSel = id; return catSel; }, disegna: disegna };
+    tastoCat: tastoCat, disCateg: disCateg, tastoProd: tastoProd, griglie: griglie, layout: function (l) { if (l) { layout = l; applicaLayout(); } return layout; }, tastoExtra: tastoExtra, paginaPlu: paginaPlu, zona: zona, basso: basso, bassoBase: bassoBase, SOTTO: SOTTO, disZona: disZona, datiZona: datiZona, disTast: disTast, scelteZona: function (t) { return t === 'pag' ? metodi.filter(function (m) { return m.attivo; }).map(function (m) { return { t: 'pag', id: m.id }; }).concat(TAGLI_CONT.map(function (x) { return { t: 'cont', id: x }; })) : t === 'sala' ? saleTutte().map(function (x) { return { t: 'sala', id: x.id }; }) : Object.keys(FUNZIONI).map(function (k) { return { t: 'fun', id: k }; }); }, categoria: function (id) { if (id) catSel = id; return catSel; }, disegna: disegna };
 
   /* ---- menu a tendina */
   /* Il controllo sta nella funzione, cosi' vale da qualunque tasto la si chiami. "Invia comanda" si ferma solo sui tasti: la chiamano da soli anche altri passaggi */

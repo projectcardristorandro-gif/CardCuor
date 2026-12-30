@@ -1,5 +1,5 @@
-/* Renko Card 2.7.0 - funzioni comuni */
-var VERSIONE = '2.7.0';
+/* Renko Card 2.8.0 - funzioni comuni */
+var VERSIONE = '2.8.0';
 var sb = null;
 function $(s, r) { return (r || document).querySelector(s); }
 function $$(s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); }
@@ -172,6 +172,17 @@ function flag(v, n) { return $('[name="' + n + '"]', v).checked; }
 function scelta(l, n, v, o) { return '<label>' + l + '<select name="' + n + '">' + o.map(function (x) { return '<option value="' + esc(x[0]) + '"' + (String(x[0]) === String(v === null || v === undefined ? '' : v) ? ' selected' : '') + '>' + esc(x[1]) + '</option>'; }).join('') + '</select></label>'; }
 function frecce(i, n) { return '<button class="btn piccolo chiaro" data-su="' + i + '" aria-label="Sposta su"' + (i ? '' : ' disabled') + '>↑</button> <button class="btn piccolo chiaro" data-giu="' + i + '" aria-label="Sposta giù"' + (i < n - 1 ? '' : ' disabled') + '>↓</button>'; }
 async function tutti(tab) { var o = [], d; do { d = await ok(sb.from(tab).select('*').order('ordine').order('nome').range(o.length, o.length + 999)); o = o.concat(d); } while (d.length === 1000); return o; }
+/* Sottocategorie: un livello solo. L'elenco va in ordine d'albero, ogni principale seguita dalle sue */
+var FRA_CAT = ' › ';
+function albero(l) { return l.filter(function (c) { return !c.padre_id; }).reduce(function (o, c) { return o.concat([c], figlie(c.id, l)); }, []); }
+function figlie(id, l) { return l.filter(function (c) { return c.padre_id === id; }); }
+function madre(c, l) { return c && c.padre_id ? l.filter(function (x) { return x.id === c.padre_id; })[0] || null : null; }
+function nomeCat(c, l) { var m = madre(c, l); return c ? (m ? m.nome + FRA_CAT : '') + c.nome : ''; }
+/* Venduto per categoria: le sottocategorie sotto la loro principale, che porta il totale di tutte */
+function gruppiCat(l) {
+  var g = [], q = {}; (l || []).forEach(function (x) { var i = x.nome.indexOf(FRA_CAT), n = i < 0 ? x.nome : x.nome.slice(0, i), y = q[n]; if (!y) g.push(y = q[n] = { nome: n, qta: 0, cent: 0, sotto: [], diretti: null }); y.qta += Number(x.qta); y.cent += Math.round(Number(x.totale) * 100); if (i < 0) y.diretti = x; else y.sotto.push({ nome: x.nome.slice(i + FRA_CAT.length), qta: x.qta, totale: x.totale, sotto: true }); });
+  g.sort(function (a, b) { return b.cent - a.cent; }); return g.reduce(function (o, y) { return o.concat([{ nome: y.nome, qta: y.qta, totale: y.cent / 100 }], y.sotto, y.sotto.length && y.diretti ? [{ nome: 'Senza sottocategoria', qta: y.diretti.qta, totale: y.diretti.totale, sotto: true }] : []); }, []);
+}
 /* Cosa succede ai soldi quando si annulla: la card si ricarica da sola, il resto no */
 function rimborsi(c) {
   return '<ul class="elenco">' + c.pagamenti.map(function (p) { return '<li><span>' + esc(p.nome) + '<small>' + (p.tipo === 'card' ? 'Torna da solo sulla card di ' + esc(c.cliente) : p.tipo === 'non_riscosso' || p.tipo === 'sconto' ? 'Niente da restituire' : 'Da restituire a mano') + '</small></span><b>' + eur(p.importo) + '</b></li>'; }).join('') + '</ul>';

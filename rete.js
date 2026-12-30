@@ -112,7 +112,7 @@ var Rete = (function () {
     par.p_righe.forEach(function (r) {
       var p = uno(d.prod, r.prodotto_id), k = p && uno(d.cate, p.categoria_id), a = p && uno(d.aliq, p.aliquota_id || k.aliquota_id); if (!p || !a) throw new Error('Un prodotto non è più disponibile: toglilo dal conto');
       var v = d.vari.filter(function (x) { return r.varianti.indexOf(x.id) >= 0; }).sort(function (x, y) { return x.ordine - y.ordine || (x.nome < y.nome ? -1 : 1); }), z = cent(p.prezzo_libero ? r.prezzo : r.prezzo_mano !== undefined ? r.prezzo_mano : p.prezzo) + v.reduce(function (t, x) { return t + cent(x.prezzo); }, 0); if (z < 0) throw new Error('Prezzo non valido per ' + p.nome);
-      righe.push({ prodotto_id: p.id, nome: p.nome, qta: r.qta, z: z, categoria: k.nome, iva_nome: a.nome, iva: a.percentuale, aliquota_id: a.id, varianti: v.map(function (x) { return x.nome; }).join(', '), nota: r.nota || '' }); lordo += r.qta * z;
+      righe.push({ prodotto_id: p.id, nome: p.nome, qta: r.qta, z: z, categoria: nomeCat(k, d.cate), iva_nome: a.nome, iva: a.percentuale, aliquota_id: a.id, varianti: v.map(function (x) { return x.nome; }).join(', '), nota: r.nota || '' }); lordo += r.qta * z;
     });
     var toti = lordo - sc, tot = toti; function fetta(x) { return Math.round(x * q.a / q.n) - Math.round(x * (q.da - 1) / q.n); }
     if (q) { tot = fetta(toti); sc = fetta(sc); romana = q.da === q.a ? 'Quota ' + q.a + ' di ' + q.n : 'Quote ' + q.da + '-' + q.a + ' di ' + q.n; }

@@ -8,11 +8,11 @@ var Layout = (function () {
     $('#app').classList.add('modificaLayout'); var b = document.createElement('div'); b.id = 'barraLayout'; b.innerHTML = '<b>Modifica layout</b><span>Trascina i tasti per spostarli, tira l’angolo per ingrandirli, toccali per cambiarli. Il + aggiunge pagamenti, funzioni e sale.</span><button class="btn chiaro" id="lAnn">Annulla</button><button class="btn verde" id="lSal">Salva layout</button>'; $('#app').appendChild(b);
     var p = document.createElement('aside'); p.id = 'pannLayout'; p.className = 'pannello'; $('#app').appendChild(p);
     $('#lAnn').onclick = async function () { if (cambiato && !await chiedi('Lasciare senza salvare?', 'Le modifiche al layout andranno perse.', 'Non salvare', true)) return; esci(); }; $('#lSal').onclick = function () { conBlocco(this, salva); };
-    $('#cat').addEventListener('pointerdown', afferra); $('#prod').addEventListener('pointerdown', afferraP); $('#tast').addEventListener('pointerdown', afferraZ); $('#app').addEventListener('click', ferma, true); disegna(); pannello();
+    $('#cat').addEventListener('pointerdown', afferra); $('#sottoCat').addEventListener('pointerdown', afferra); $('#prod').addEventListener('pointerdown', afferraP); $('#tast').addEventListener('pointerdown', afferraZ); $('#app').addEventListener('click', ferma, true); disegna(); pannello();
   }
-  function esci() { $('#app').classList.remove('modificaLayout'); $('#cat').removeEventListener('pointerdown', afferra); $('#prod').removeEventListener('pointerdown', afferraP); $('#tast').removeEventListener('pointerdown', afferraZ); $('#app').removeEventListener('click', ferma, true); $('#barraLayout').remove(); $('#pannLayout').remove(); conBlocco(null, Cassa.ricarica); }
+  function esci() { $('#app').classList.remove('modificaLayout'); $('#cat').removeEventListener('pointerdown', afferra); $('#sottoCat').removeEventListener('pointerdown', afferra); $('#prod').removeEventListener('pointerdown', afferraP); $('#tast').removeEventListener('pointerdown', afferraZ); $('#app').removeEventListener('click', ferma, true); $('#barraLayout').remove(); $('#pannLayout').remove(); conBlocco(null, Cassa.ricarica); }
   /* In modifica i tasti non devono vendere */
-  function ferma(e) { if (e.target.closest('#cat,#prod,#tast')) { e.stopPropagation(); e.preventDefault(); } }
+  function ferma(e) { if (e.target.closest('#cat,#sottoCat,#prod,#tast')) { e.stopPropagation(); e.preventDefault(); } }
   async function salva() {
     function riga(x, i) { var o = { id: x.id, ordine: i }; CAMPI.forEach(function (k) { o[k] = x[k] === undefined ? null : x[k]; }); o.largh = x.largh || 1; o.alt = x.alt || 1; return o; }
     Object.keys(L.plu || {}).forEach(function (c) { if (!C.some(function (x) { return x.id === c; })) { delete L.plu[c]; return; } var d = L.plu[c]; Object.keys(d.p).forEach(function (k) { if (!P.some(function (p) { return p.id === k && p.categoria_id === c; })) delete d.p[k]; }); });
@@ -24,8 +24,8 @@ var Layout = (function () {
   function oggetto() { if (sel && sel.t === 'z') return trovaZ(sel.id); if (sel && sel.t === 'x') return extraDi(sel.id); return sel && (sel.t === 'c' ? C : P).filter(function (x) { return x.id === sel.id; })[0]; }
   function disegna() {
     Cassa.layout(L); $('#tast').classList.toggle('soloF', !!Z().senza_pag); Cassa.disZona(sel && sel.t === 'z' ? sel.id : -1); var g = Cassa.griglie(), c = C.filter(function (x) { return x.id === Cassa.categoria(); })[0], l = lista('p');
-    $('#cat').innerHTML = C.map(function (x) { return Cassa.tastoCat(x, g.cat); }).join(''); disPlu(c, l, g.prod);
-    $$('#cat button,#prod button:not(.libera)').forEach(function (b) { b.insertAdjacentHTML('beforeend', '<i class="maniglia"></i>'); if (sel && (b.dataset.c === sel.id || b.dataset.p === sel.id || b.dataset.x === sel.id)) b.classList.add('scelto'); });
+    Cassa.disCateg(C, g.cat, true); disPlu(c, l, g.prod);
+    $$('#cat button,#sottoCat button,#prod button:not(.libera)').forEach(function (b) { b.insertAdjacentHTML('beforeend', '<i class="maniglia"></i>'); if (sel && (b.dataset.c === sel.id || b.dataset.p === sel.id || b.dataset.x === sel.id)) b.classList.add('scelto'); });
   }
   function disPlu(c, l, col) {
     var f = $('#prod'), g = Cassa.paginaPlu(c.id, l, col), n = Math.max(g.righe + 1, Math.floor((f.clientHeight - 16) / ((Number(L.prod_alt) || 96) + 14))), h = ''; f.style.gridTemplateColumns = 'repeat(' + g.col + ',minmax(0,1fr))';
@@ -71,19 +71,19 @@ var Layout = (function () {
   }
   /* I tasti scivolano al nuovo posto invece di saltare */
   function anima(f) {
-    var q = {}; $$('#cat button,#prod button').forEach(function (b) { q[b.dataset.c || b.dataset.p || b.dataset.x || b.dataset.pv] = b.getBoundingClientRect(); }); f();
+    var q = {}; $$('#cat button,#sottoCat button,#prod button').forEach(function (b) { q[b.parentNode.id + (b.dataset.c || b.dataset.p || b.dataset.x || b.dataset.pv)] = b.getBoundingClientRect(); }); f();
     if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    $$('#cat button,#prod button').forEach(function (b) { var a = q[b.dataset.c || b.dataset.p || b.dataset.x || b.dataset.pv]; if (!a) return; var z = b.getBoundingClientRect(), dx = a.left - z.left, dy = a.top - z.top; if (!dx && !dy) return; b.style.transition = 'none'; b.style.transform = 'translate(' + dx + 'px,' + dy + 'px)'; void b.offsetWidth; b.style.transition = 'transform .18s ease-out'; b.style.transform = ''; });
+    $$('#cat button,#sottoCat button,#prod button').forEach(function (b) { var a = q[b.parentNode.id + (b.dataset.c || b.dataset.p || b.dataset.x || b.dataset.pv)]; if (!a) return; var z = b.getBoundingClientRect(), dx = a.left - z.left, dy = a.top - z.top; if (!dx && !dy) return; b.style.transition = 'none'; b.style.transform = 'translate(' + dx + 'px,' + dy + 'px)'; void b.offsetWidth; b.style.transition = 'transform .18s ease-out'; b.style.transform = ''; });
   }
   function afferra(e) {
     var el = e.target.closest('[data-c]'); if (!el) return; e.preventDefault();
-    var id = el.dataset.c, ridim = e.target.className === 'maniglia', x0 = e.clientX, y0 = e.clientY, mosso = false, ombra = null, cubo = el.getBoundingClientRect(), dove = $('#cat'); sel = { t: 'c', id: id }; var x = oggetto(), g = Cassa.griglie().cat, cella = (dove.clientWidth - 14) / g, alta = (Number(L.cat_alt) || 64) + 10;
+    var id = el.dataset.c, ridim = e.target.className === 'maniglia', x0 = e.clientX, y0 = e.clientY, mosso = false, ombra = null, cubo = el.getBoundingClientRect(), dove = el.closest('#cat,#sottoCat'), giu = dove.id === 'sottoCat'; sel = { t: 'c', id: id }; var x = oggetto(), fermo = giu && !x.padre_id, g = giu ? 4 : Cassa.griglie().cat, cella = giu ? 144 : (dove.clientWidth - 14) / g, alta = giu ? 58 : (Number(L.cat_alt) || 64) + 10;
     function muovi(m) {
-      var dx = m.clientX - x0, dy = m.clientY - y0; if (!mosso && Math.abs(dx) + Math.abs(dy) < 7) return; mosso = true; cambiato = true;
+      var dx = m.clientX - x0, dy = m.clientY - y0; if (fermo || !mosso && Math.abs(dx) + Math.abs(dy) < 7) return; mosso = true; cambiato = true;      // nella riga delle sottocategorie la principale resta prima
       if (ridim) { var nl = Math.max(1, Math.min(6, g, Math.round((cubo.width + dx) / cella))), na = Math.max(1, Math.min(6, Math.round((cubo.height + dy + 10) / alta))); if (nl !== x.largh || na !== x.alt) { x.largh = nl; x.alt = na; anima(disegna); } return; }
       if (!ombra) ombra = solleva(el, cubo); ombra.style.transform = 'translate(' + dx + 'px,' + dy + 'px) scale(1.05)';
-      var s = document.elementFromPoint(m.clientX, m.clientY), t = s && s.closest('#cat [data-c]'); segnaPosto(); var k = t && t.dataset.c; if (!k || k === id || m.timeStamp - (muovi.ult || 0) < 160) return; muovi.ult = m.timeStamp;
-      var i = C.indexOf(x), j = C.findIndex(function (y) { return y.id === k; }); C.splice(i, 1); C.splice(j, 0, x); anima(disegna); segnaPosto();
+      var s = document.elementFromPoint(m.clientX, m.clientY), t = s && s.closest('#' + dove.id + ' [data-c]'); segnaPosto(); var k = t && t.dataset.c; if (!k || k === id || giu && !C.some(function (y) { return y.id === k && y.padre_id; }) || m.timeStamp - (muovi.ult || 0) < 160) return; muovi.ult = m.timeStamp;
+      var i = C.indexOf(x), j = C.findIndex(function (y) { return y.id === k; }); C.splice(i, 1); C.splice(j, 0, x); C = albero(C); anima(disegna); segnaPosto();
     }
     function segnaPosto() { var b = $('[data-c="' + id + '"]', dove); if (b) b.classList.add('segnaposto'); }
     segui(muovi, function () { if (ombra) ombra.remove(); if (!mosso) Cassa.categoria(id); disegna(); pannello(); });
@@ -146,7 +146,7 @@ var Layout = (function () {
       $('#lVia').onclick = function () { if (inPlu) togliX(x); else togliZ(x); sel = null; cambiato = true; disegna(); pannello(); }; $('#lGen').onclick = function () { sel = null; disegna(); pannello(); };
     } else if (x) {
       var prod = sel.t === 'p', cat = prod && C.filter(function (c) { return c.id === x.categoria_id; })[0], col = x.colore || cat.colore;
-      p.innerHTML = '<h3>' + (prod ? 'Prodotto' : 'Categoria') + '</h3><p class="nota">' + esc(x.nome) + '</p><label>Scritta sul tasto<textarea name="scritta" rows="2" maxlength="80" placeholder="' + esc(x.nome) + '">' + esc(x.scritta || '') + '</textarea></label>' + passo('testo_dim', 'Grandezza scritta', x.testo_dim ? x.testo_dim : 'auto') + passo('largh', 'Larghezza', x.largh || 1) + passo('alt', 'Altezza', x.alt || 1) +
+      p.innerHTML = '<h3>' + (prod ? 'Prodotto' : x.padre_id ? 'Sottocategoria' : 'Categoria') + '</h3><p class="nota">' + esc(x.nome) + '</p><label>Scritta sul tasto<textarea name="scritta" rows="2" maxlength="80" placeholder="' + esc(x.nome) + '">' + esc(x.scritta || '') + '</textarea></label>' + passo('testo_dim', 'Grandezza scritta', x.testo_dim ? x.testo_dim : 'auto') + passo('largh', 'Larghezza', x.largh || 1) + passo('alt', 'Altezza', x.alt || 1) +
         '<div class="due"><label>Colore tasto<input type="color" name="colore" value="' + esc(col) + '"></label><label>Colore scritta<input type="color" name="testo_colore" value="' + esc(x.testo_colore || testoSu(col)) + '"></label></div><button class="btn chiaro largo" id="lAuto">Torna all’aspetto normale</button><button class="testo" id="lGen">Impostazioni generali</button>';
       $('[name=scritta]', p).oninput = function () { x.scritta = this.value.trim() ? this.value : null; cambiato = true; disegna(); };
       $('[name=colore]', p).oninput = function () { x.colore = this.value; cambiato = true; disegna(); }; $('[name=testo_colore]', p).oninput = function () { x.testo_colore = this.value; cambiato = true; disegna(); };

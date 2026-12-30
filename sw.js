@@ -1,6 +1,6 @@
 /* Renko Card: tiene una copia della cassa sul dispositivo, cosi' si apre anche senza rete.
    Con la rete si usa sempre la pagina del sito: la copia serve solo quando il sito non risponde. */
-var V = '2.7.0', NOME = 'renko-cassa-' + V;
+var V = '2.8.0', NOME = 'renko-cassa-' + V;
 var FILE = ['cassa.html', 'config.js', 'lib/librerie.js', 'icona.svg'].concat(['style.css', 'comune.js', 'archivio.js', 'dispositivi.js', 'rete.js', 'escpos.js', 'comande.js', 'archivi.js', 'statistiche.js', 'sala.js', 'layout.js', 'fatture.js', 'backup.js', 'cassa.js'].map(function (f) { return f + '?v=' + V; }));
 function chiave(f) { return new URL(f, self.registration.scope).href; }
 /* Cloudflare gira cassa.html su /cassa: una risposta "girata" non si puo' riusare per aprire una pagina, quindi si ricrea */

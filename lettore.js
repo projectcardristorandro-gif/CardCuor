@@ -14,6 +14,14 @@ var Lettore = (function () {
     var n = Number(s); return isFinite(n) && n >= 0 && n < 100000 ? Math.round(n * 100) / 100 : null;
   }
   function voce(o) { return Object.assign({ tipo: 'p', categoria: '', nome: '', prezzo: null, ingredienti: '', barcode: '', iva: null, id: '', note: [] }, o); }
+  /* "Vino › Rossi" e' la sottocategoria Rossi di Vino; si accetta anche scritto "Vino > Rossi" */
+  function pezziCat(s) { return String(s || '').split(/\s*[›>]\s*/).map(pulisci).filter(Boolean).slice(0, 2); }
+  function unisci(a, b) { a = pulisci(a); b = pulisci(b); return a && b && norma(a) !== norma(b) ? a + ' › ' + b : a || b; }
+  function chiave(s) { return pezziCat(s).map(norma).join('>'); }
+  function percorso(c, L) { var m = c.padre_id && L.filter(function (x) { return x.id === c.padre_id; })[0]; return (m ? m.nome + ' › ' : '') + c.nome; }
+  /* Nei listini "VINI" e poi "ROSSI", "BIANCHI": titoli che da soli non dicono niente stanno sotto quello prima */
+  var DENTRO = [[/^(carta dei |i |i nostri )?(vin[oi]|cantina)$/, /^(vini )?(rossi?|bianchi?|rose|rosati?|bollicine|spumanti?|champagne|prosecchi|prosecco|frizzanti|passiti)$/], [/^(le |le nostre )?birr[ae]$/, /^(birre )?((alla|in) )?(spina|bottiglia|bottiglie|lattina|artigianali|analcoliche)$/]];
+  function sottoTitolo(cat, t) { var a = pezziCat(cat)[0] || ''; return DENTRO.some(function (d) { return d[0].test(norma(a)) && d[1].test(norma(t)); }) ? a + ' › ' + t : t; }
   var VARIANTI = /varian|variaz|aggiunt|supplement|ingredienti extra|^extra\b/i;
 
   /* ---------------------------------------------------------------- testo libero */
@@ -44,7 +52,7 @@ var Lettore = (function () {
       if (SCARTA.test(t) || t.length < 2 || !/[A-Za-zÀ-ÿ]{2}/.test(t)) return; var d = dopo(i);
       if (d && d.p.length && !d.nome) { ult = voce({ categoria: cat, nome: t, tipo: VARIANTI.test(cat) ? 'v' : 'p' }); scomponi(ult); o.push(ult); ultI = i; return; }                    // il prezzo sta da solo sulla riga dopo
       if (ult && i - ultI <= 1 && !x.su && descrizione(t)) { ult.ingredienti = pulisci((ult.ingredienti ? ult.ingredienti + ' ' : '') + t.replace(/^\(|\)$/g, '')); ultI = i; return; }
-      var titolo = x.su || hP && x.h > hP * 1.18 || !(titoli > 1 && !suP) && t.split(/\s+/).length <= 5; if (titolo && t.length <= 45) { cat = bello(t.replace(/^[-–—*~\s]+|[-–—*~:\s]+$/g, '')); ult = null; return; }
+      var titolo = x.su || hP && x.h > hP * 1.18 || !(titoli > 1 && !suP) && t.split(/\s+/).length <= 5; if (titolo && t.length <= 45) { cat = sottoTitolo(cat, bello(t.replace(/^[-–—*~\s]+|[-–—*~:\s]+$/g, ''))); ult = null; return; }
       ult = voce({ categoria: cat, nome: t, note: ['Manca il prezzo'], tipo: VARIANTI.test(cat) ? 'v' : 'p' }); scomponi(ult); o.push(ult); ultI = i;
     }); return o;
   }
@@ -70,7 +78,7 @@ var Lettore = (function () {
   }
 
   /* ---------------------------------------------------------------- fogli */
-  var CAMPI = [['id', /^(codice interno|id)$/], ['barcode', /barcode|\bean\b|ean13|codice a barre|cod barre|gtin/], ['iva', /\biva\b|aliquot|\bvat\b|\btax\b/], ['prezzo', /prezz|listino|importo|price|vendita|^euro?$|^€$/], ['categoria', /categor|reparto|gruppo|famiglia|tipologi|merceolog|sezione|settore|^cat$/], ['ingredienti', /ingredient|composizion|dettagl|ricetta/], ['nome', /^(nome|prodott[oi]|articol[oi]|voce|piatto|piatti|denominazione|item|name|variante|varianti|plu|menu)$|nome (prodotto|articolo|piatto)/], ['descr', /descr/]];
+  var CAMPI = [['id', /^(codice interno|id)$/], ['madre', /^sta sotto$|categoria (madre|padre|principale)/], ['sotto', /sotto ?(categ|gruppo|famig|repart)|sub ?categ/], ['barcode', /barcode|\bean\b|ean13|codice a barre|cod barre|gtin/], ['iva', /\biva\b|aliquot|\bvat\b|\btax\b/], ['prezzo', /prezz|listino|importo|price|vendita|^euro?$|^€$/], ['categoria', /categor|reparto|gruppo|famiglia|tipologi|merceolog|sezione|settore|^cat$/], ['ingredienti', /ingredient|composizion|dettagl|ricetta/], ['nome', /^(nome|prodott[oi]|articol[oi]|voce|piatto|piatti|denominazione|item|name|variante|varianti|plu|menu)$|nome (prodotto|articolo|piatto)/], ['descr', /descr/]];
   var NON_NOSTRI = /^(clienti|conti|righe|vendut|movim|fattur|iva|aliquot|pagament|centri|ricaric|leggimi|operator)/i;
   function tipoColonna(h) { h = String(h || '').trim() === '€' ? '€' : norma(h); if (!h) return ''; for (var i = 0; i < CAMPI.length; i++) if (CAMPI[i][1].test(h)) return CAMPI[i][0]; return ''; }
   function analizza(foglio) {
@@ -90,8 +98,8 @@ var Lettore = (function () {
     var M = a.mappa, o = [], cat = '', gen = /^(foglio|sheet|tabella|table|prodotti|listino|menu|variant|aggiunt)/i.test(a.nome) || quanti < 2 && !cat ? '' : a.nome; function v(r, k) { return M[k] === undefined ? '' : r[M[k]] === undefined ? '' : r[M[k]]; }
     a.righe.forEach(function (r, i) {
       if (i <= a.testa) return; var n = pulisci(v(r, 'nome')), p = prezzo(v(r, 'prezzo')), pieni = r.filter(function (x) { return x !== '' && x !== undefined; }); if (!pieni.length) return;
-      if (M.categoria === undefined && pieni.length === 1 && typeof pieni[0] !== 'number' && prezzo(pieni[0]) === null && a.tipo === 'p') { cat = bello(pulisci(pieni[0])); return; }                   // una riga con una scritta sola e' un titolo
-      if (!n || /^(totale|subtotale)\b/i.test(n)) return; var iva = prezzo(String(v(r, 'iva')).replace(/[^\d.,]/g, '')); if (iva !== null && iva > 0 && iva < 1) iva = Math.round(iva * 100); var x = voce({ tipo: a.tipo, nome: n, prezzo: p, categoria: pulisci(v(r, 'categoria')) || cat || gen, ingredienti: pulisci(v(r, 'ingredienti')), barcode: String(v(r, 'barcode')).replace(/\s/g, ''), iva: iva, id: String(v(r, 'id')) });
+      if (M.categoria === undefined && pieni.length === 1 && typeof pieni[0] !== 'number' && prezzo(pieni[0]) === null && a.tipo === 'p') { cat = sottoTitolo(cat, bello(pulisci(pieni[0]))); return; }                   // una riga con una scritta sola e' un titolo
+      if (!n || /^(totale|subtotale)\b/i.test(n)) return; var iva = prezzo(String(v(r, 'iva')).replace(/[^\d.,]/g, '')); if (iva !== null && iva > 0 && iva < 1) iva = Math.round(iva * 100); var x = voce({ tipo: a.tipo, nome: a.tipo === 'c' ? unisci(v(r, 'madre'), n) : n, prezzo: p, categoria: unisci(v(r, 'categoria'), v(r, 'sotto')) || cat || gen, ingredienti: pulisci(v(r, 'ingredienti')), barcode: String(v(r, 'barcode')).replace(/\s/g, ''), iva: iva, id: String(v(r, 'id')) });
       if (a.tipo === 'p' && VARIANTI.test(x.categoria)) { x.tipo = 'v'; x.categoria = ''; } if (a.tipo !== 'c' && p === null) x.note.push('Manca il prezzo'); if (!x.ingredienti && !x.id) scomponi(x); o.push(x);
     }); return o;
   }
@@ -100,7 +108,11 @@ var Lettore = (function () {
   /* ---------------------------------------------------------------- confronto con quello che c'e' gia' */
   function lontano(a, b) { if (Math.abs(a.length - b.length) > 3) return 9; var p = [], i, j, q, t; for (j = 0; j <= b.length; j++) p[j] = j; for (i = 1; i <= a.length; i++) { q = p[0]; p[0] = i; for (j = 1; j <= b.length; j++) { t = p[j]; p[j] = Math.min(p[j] + 1, p[j - 1] + 1, q + (a.charAt(i - 1) === b.charAt(j - 1) ? 0 : 1)); q = t; } } return p[b.length]; }
   function simili(a, b) { var d; if (a === b) return true; if (a.replace(/\D/g, '') !== b.replace(/\D/g, '')) return false; d = lontano(a, b); return Math.min(a.length, b.length) >= 5 && d <= (Math.max(a.length, b.length) > 9 ? 2 : 1); }
-  function trovaCategoria(nome, L) { var n = norma(nome), r = radice(nome); if (!n) return null; return L.filter(function (c) { return norma(c.nome) === n; })[0] || L.filter(function (c) { return radice(c.nome) === r; })[0] || L.filter(function (c) { return simili(radice(c.nome), r); })[0] || null; }
+  function trovaCategoria(nome, L) {
+    var p = pezziCat(nome), su = L.filter(function (c) { return !c.padre_id; }); if (!p.length) return null; var a = cercaCat(p[0], su); if (p.length > 1) return a && cercaCat(p[1], L.filter(function (c) { return c.padre_id === a.id; }));
+    if (a) return a; var f = L.filter(function (c) { return c.padre_id && norma(c.nome) === norma(p[0]); }); return f.length === 1 ? f[0] : null;      // solo "Rossi": va bene se ce n'e' uno solo
+  }
+  function cercaCat(nome, L) { var n = norma(nome), r = radice(nome); if (!n) return null; return L.filter(function (c) { return norma(c.nome) === n; })[0] || L.filter(function (c) { return radice(c.nome) === r; })[0] || L.filter(function (c) { return simili(radice(c.nome), r); })[0] || null; }
   var INDOVINA = [['Pizze', /\bpizz|margherita|marinara|diavola|capricciosa|quattro (stagion|formagg)|4 (stagion|formagg)|calzon|bufalina/], ['Birre', /\bbirr|\bipa\b|weiss|ichnusa|moretti|heineken|peroni|\blager/], ['Vini', /\bvin[oi]\b|chianti|prosecco|\bcalice|vermentino|montepulciano|franciacorta|spumante/], ['Cocktail', /spritz|mojito|negroni|gin tonic|cocktail|\bamaro\b|grappa|limoncello|\brum\b/], ['Caffetteria', /\bcaff|cappuccin|macchiat|cornett|brioche|\borzo\b|ginseng|decaffein|cioccolata calda|latte bianco/], ['Bibite', /\bacqua|\bcoca|\bcola\b|fanta|sprite|aranciata|chinotto|\bthe\b|\bte\b|estathe|\bsucc|red ?bull|lemon|gassosa|tonica|bibit/], ['Dolci', /tiramis|panna cotta|cheesecake|gelat|\btorta|cannol|sorbett|semifreddo|dolc|crostata/], ['Panini', /panin|burger|piadin|\btoast|focacci|tramezzin|hot dog/], ['Contorni', /insalat|\bpatat|verdur|contorn|spinaci|fagiolini/], ['Antipasti', /bruschett|taglier|antipast|crostin|supp?li|arancin|olive ascolane|affettat/], ['Primi', /spaghett|\bpenne|risott|lasagn|gnocch|tagliatell|raviol|carbonara|amatrician|rigaton|linguin|zuppa|minestron|pappardell|tortell/], ['Secondi', /tagliata|bistecc|filett|grigliat|cotolett|\bpollo|salmone|branzin|\borata|frittur|scaloppin|calamar|salsicc/]];
   function indovina(nome) { var n = norma(nome), i; for (i = 0; i < INDOVINA.length; i++) if (INDOVINA[i][1].test(n)) return INDOVINA[i][0]; return ''; }
   /* Aggiunge a ogni voce: cat (categoria esistente), gia (prodotto esistente), stato, cambia = { campo: nuovo }, ok = spuntata */
@@ -109,16 +121,16 @@ var Lettore = (function () {
     voci.forEach(function (v) {
       v.nome = bello(pulisci(v.nome)); v.categoria = bello(pulisci(v.categoria)); v.note = v.note.filter(function (n) { return !/^(Categoria indovinata|Ripetut|Simile a)/.test(n); }); v.cat = v.gia = null; v.cambia = {};
       if (v.tipo === 'c') { v.cat = trovaCategoria(v.nome, D.categorie); v.stato = v.cat ? 'uguale' : 'nuovo'; v.ok = !v.cat; return; }
-      if (v.tipo === 'p' && !v.categoria) { v.categoria = indovina(v.nome); if (v.categoria) v.note.push('Categoria indovinata dal nome'); else v.categoria = 'Da sistemare'; } v.cat = trovaCategoria(v.categoria, D.categorie); if (v.cat) v.categoria = v.cat.nome;
+      if (v.tipo === 'p' && !v.categoria) { v.categoria = indovina(v.nome); if (v.categoria) v.note.push('Categoria indovinata dal nome'); else v.categoria = 'Da sistemare'; } v.cat = trovaCategoria(v.categoria, D.categorie); if (v.cat) v.categoria = percorso(v.cat, D.categorie); else if (pezziCat(v.categoria).length > 1) { var su = trovaCategoria(pezziCat(v.categoria)[0], D.categorie.filter(function (c) { return !c.padre_id; })); if (su) v.categoria = su.nome + ' › ' + pezziCat(v.categoria)[1]; }
       var L = v.tipo === 'v' ? D.varianti : D.prodotti, n = norma(v.nome), certo = false; v.gia = v.id && L.filter(function (p) { return p.id === v.id; })[0] || v.tipo === 'p' && v.barcode && L.filter(function (p) { return p.barcode === v.barcode; })[0] || null; certo = !!v.gia;
       if (!v.gia) { var u = v.tipo === 'v' ? L.filter(function (p) { return norma(p.nome) === n; }) : perNome[n] || []; v.gia = u.filter(function (p) { return v.cat && p.categoria_id === v.cat.id; })[0] || (u.length === 1 ? u[0] : null); }
       if (!v.gia && v.tipo === 'p') { v.gia = L.filter(function (p) { return (!v.cat || p.categoria_id === v.cat.id) && simili(norma(p.nome), n); })[0] || null; if (v.gia) v.note.push('Simile a “' + v.gia.nome + '”'); }
       var simile = v.note.some(function (x) { return x.indexOf('Simile a') === 0; }), g = v.gia;
       if (g) { if (v.prezzo !== null && Number(g.prezzo) !== v.prezzo) v.cambia.prezzo = v.prezzo; if (certo && g.nome !== v.nome) v.cambia.nome = v.nome; if (v.tipo === 'p') { if (v.ingredienti && v.ingredienti !== (g.ingredienti || '')) v.cambia.ingredienti = v.ingredienti; if (v.barcode && v.barcode !== g.barcode) v.cambia.barcode = v.barcode; if (certo && v.id && v.cat && v.cat.id !== g.categoria_id) v.cambia.categoria_id = v.cat.id; if (v.iva !== null && v.iva !== ivaDi(g) && D.aliquote.some(function (a) { return Number(a.percentuale) === v.iva; })) v.cambia.iva = v.iva; } }
-      v.stato = !g ? 'nuovo' : simile ? 'simile' : Object.keys(v.cambia).length ? 'cambia' : 'uguale'; var k = v.tipo + '|' + n + '|' + norma(v.categoria), dop = visti[k]; visti[k] = true; if (dop) v.note.push('Ripetuto nel file');
+      v.stato = !g ? 'nuovo' : simile ? 'simile' : Object.keys(v.cambia).length ? 'cambia' : 'uguale'; var k = v.tipo + '|' + n + '|' + chiave(v.categoria), dop = visti[k]; visti[k] = true; if (dop) v.note.push('Ripetuto nel file');
       v.ok = !dop && v.nome.length > 1 && v.stato !== 'uguale' && (v.prezzo !== null || !!g);
     }); return voci;
   }
-  return { norma: norma, bello: bello, prezzo: prezzo, prezzi: prezzi, voce: voce, daRighe: daRighe, daPezzi: daPezzi, analizza: analizza, daFoglio: daFoglio, daFogli: daFogli, confronta: confronta, trovaCategoria: trovaCategoria };
+  return { norma: norma, bello: bello, prezzo: prezzo, prezzi: prezzi, voce: voce, daRighe: daRighe, daPezzi: daPezzi, analizza: analizza, daFoglio: daFoglio, daFogli: daFogli, chiave: chiave, pezziCat: pezziCat, unisci: unisci, confronta: confronta, trovaCategoria: trovaCategoria };
 })();
 if (typeof module !== 'undefined') module.exports = Lettore;
