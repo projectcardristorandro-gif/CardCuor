@@ -10,14 +10,14 @@ var Sala = (function () {
     S().hidden = false; S().classList.remove('entra'); void S().offsetWidth; S().classList.add('entra'); var q = !sale.length && Rete.preso('sala'); if (q) { metti(q.sale, q.tavoli, q.conti); disegna(); } else if (!sale.length) S().innerHTML = '<p class="vuoto">Caricamento…</p>';
     try { await carica(); } catch (e) { S().innerHTML = '<div class="scheda accesso"><h2>Sala non disponibile</h2><p>' + esc(traduci(e)) + '</p><button class="btn">Riprova</button> <button class="btn chiaro">Vai al banco</button></div>'; $$('.btn', S())[0].onclick = mostra; $$('.btn', S())[1].onclick = chiudi; }
   }
-  function chiudi() { vista = ''; S().hidden = true; modifica = false; scelta = null; sel = null; }
+  function chiudi() { $('#app').classList.remove('scegliT'); vista = ''; S().hidden = true; modifica = false; scelta = null; sel = null; }
   /* Legge la sala e ne tiene una copia, che serve se cade la rete */
   async function chiediSala() { var r = await Promise.all([tutti('sale'), tutti('tavoli'), ok(sb.from('tavoli_conti').select('id,tavolo_id,versione,coperti,totale,aperto_il,preconto_il,dispositivo,dispositivo_nome,visto_il,dati'))]); if (!Rete.giu()) Rete.tieni('sala', { sale: r[0], tavoli: r[1], conti: r[2], t: Date.now() }); return r; }
   function fotografa() { chiediSala().catch(function () { /* al prossimo giro */ }); }
   async function carica() {
     var g = ++giro, r; if (!Rete.giu()) try { r = await chiediSala(); } catch (e) { if (!isRete(e) || !await Rete.caduta()) throw e; }
     if (Rete.giu()) { var q; try { q = await Rete.salaOra(); } catch (e) { if (!e.tornata) throw e; } if (!q) return carica(); r = [q.sale, q.tavoli, q.conti]; } if (g !== giro) return;
-    var f = JSON.stringify([r, modifica, !!scelta, new Date().getMinutes()]); if (f === vista && $('#foglio')) return; vista = f; metti(r[0], r[1], r[2]); disegna();      // niente di nuovo: non si ridisegna
+    var f = JSON.stringify([r, modifica, !!scelta, new Date().getMinutes()]); if (f === vista && ($('#foglio') || $('#palTav'))) return; vista = f; metti(r[0], r[1], r[2]); disegna();      // niente di nuovo: non si ridisegna
   }
   var vista = '';
   function metti(a, b, c) { sale = a; tavoli = b; conti = c; esiste = tavoli.length > 0; if (!sale.some(function (x) { return x.id === salaId; })) salaId = sale.length ? sale[0].id : null; }
@@ -26,7 +26,17 @@ var Sala = (function () {
   function qui() { return tavoli.filter(function (t) { return t.sala_id === salaId; }); }
   function veri(l) { return l.filter(function (t) { return t.forma !== 'arredo'; }); }
 
+  /* Palmare: niente piantina, i tavoli in fila da toccare col pollice */
+  function disPalmare() {
+    var l = veri(qui()).sort(function (a, b) { return a.nome.localeCompare(b.nome, 'it', { numeric: true }); }), occ = l.filter(contoDi).length, su = $('#palTav') ? $('#palTav').scrollTop : 0, era = disPalmare.sala === salaId; disPalmare.sala = salaId;
+    if (!sale.length || !veri(tavoli).length) { S().innerHTML = '<div class="scheda accesso"><h2>Non ci sono ancora tavoli</h2><p>Sale e tavoli si creano da una cassa, con Modifica sala. Poi premi Aggiorna.</p><button class="btn" id="sAgg">Aggiorna</button></div>'; $('#sAgg').onclick = mostra; return; }
+    S().innerHTML = (scelta ? '<div class="palScelta"><b>' + esc(scelta.titolo) + '</b><button class="btn chiaro" id="sAnnulla">Annulla</button></div>' : '') + '<div class="sezioni" role="tablist">' + sale.map(function (x) { var n = veri(tavoli).filter(function (t) { return t.sala_id === x.id && contoDi(t); }).length; return '<button role="tab" data-s="' + x.id + '" aria-selected="' + (x.id === salaId) + '">' + esc(x.nome) + (n ? '<i>' + n + '</i>' : '') + '</button>'; }).join('') + '</div>' +
+      '<div id="palTav">' + (l.map(tavolo).join('') || '<p class="vuoto">Questa sala non ha tavoli.</p>') + '</div><p class="palNota">' + occ + ' di ' + l.length + ' occupati. Tieni premuto un tavolo per le funzioni.</p>';
+    $('#app').classList.toggle('scegliT', !!scelta); $('#palTav').scrollTop = era ? su : 0; if ($('#sAnnulla')) $('#sAnnulla').onclick = chiudi; $('.sezioni', S()).onclick = function (e) { var b = e.target.closest('[data-s]'); if (b) { salaId = b.dataset.s; salvaLocale('renko_sala', salaId); disegna(); } };
+    $('#palTav').onclick = function (e) { var b = e.target.closest('[data-t]'); if (b) tocca(b); }; $('#palTav').oncontextmenu = function (e) { e.preventDefault(); var b = e.target.closest('[data-t]'), t = b && uno(b.dataset.t); if (t && !scelta && !$('.velo')) Cassa.menuTavolo(t, contoDi(t)); };
+  }
   function disegna() {
+    if (Cassa.palmare) return disPalmare();
     var puo = Cassa.puo('archivi', false) && !Rete.giu(), l = qui(), occ = veri(tavoli).filter(contoDi).length, tot = conti.reduce(function (t, c) { return t + Number(c.totale); }, 0), cop = conti.reduce(function (t, c) { return t + c.coperti; }, 0);
     if (!sale.length) { S().innerHTML = '<div class="scheda accesso"><h2>Crea la prima sala</h2><p>' + (puo ? 'Dai un nome alla sala, per esempio “Interna” o “Dehors”. Poi metti i tavoli al loro posto.' : 'Non ci sono ancora sale. Le crea chi può modificare gli archivi.') + '</p>' + (puo ? '<button class="btn" id="sNuova">Crea sala</button> ' : '') + '<button class="btn chiaro" id="sBanco">Vai al banco</button></div>'; if (puo) $('#sNuova').onclick = nuovaSala; $('#sBanco').onclick = chiudi; return; }
     var porta = Cassa.contoAperto();
@@ -57,7 +67,7 @@ var Sala = (function () {
   function tocca(b) {
     var t = tavoli.filter(function (x) { return x.id === b.dataset.t; })[0], c = t && contoDi(t); if (!t || t.forma === 'arredo') return;
     if (scelta) { if (t.id === scelta.escluso) return; var s = scelta; return conBlocco(b, async function () { if (await s.poi(t, c) !== false) chiudi(); }); }
-    if (!Cassa.contoAperto()) return Cassa.menuTavolo(t, c);
+    if (!Cassa.contoAperto() && (!Cassa.palmare || !c && t.prenotato)) return Cassa.menuTavolo(t, c);      // sul palmare si entra subito nel tavolo
     conBlocco(b, async function () {
       var n = null; if (!c) { n = await Cassa.chiediCoperti('Quanti sono al tavolo ' + t.nome + '?', 0); if (!n) return; }
       if (await Cassa.apriTavolo(t, n, c)) chiudi();
