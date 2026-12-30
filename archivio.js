@@ -54,7 +54,7 @@ var Copia = (function () {
       } while (r.altro && ++giri < 60);
       if (!r.altro && Object.keys(M.clienti).length !== r.clienti_n) { var ids = Object.keys(M.clienti); if (ids.length > r.clienti_n) { await scrivi('clienti', [], ids); cur = null; presto(); } }
       quando = Date.now(); Rete.tieni('copia', { url: collegamentoAttuale().url, cur: cur, quando: quando }); if (!Rete.giu() && !Sala.aperta()) Rete.tieni('sala', { sale: r.sala.sale, tavoli: r.sala.tavoli, conti: r.sala.conti, t: quando });
-      if (nuovi && ascolta) ascolta(); return true;
+      if (r.nf) Rete.tieni('nfc', r.nf); if (nuovi && ascolta) ascolta(); return true;
     })().catch(function (e) { if (e.code === 'PGRST202' || e.code === '42883') { manca = true; avviso('Esegui il file 13 su Supabase per avere la copia locale.', 'errore'); } return false; }).finally(function () { corso = null; });
     return corso;
   }

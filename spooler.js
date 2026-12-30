@@ -135,6 +135,7 @@
     });
   }; });
   $('#bPausa').onclick = function () { pausa = !pausa; this.textContent = pausa ? 'Riprendi' : 'Metti in pausa'; if (pausa && !occupato) dici('attesa', 'In pausa', 'Gli scontrini restano in coda finché non riprendi.'); else giro(); };
+  Fatture.avviaPec();
   $('#bPc').onclick = function () { window.CassaBridge.impostazioni(); };
   $('#bCassa').onclick = async function () { if (occupato) return avviso('Aspetta la fine della stampa.', 'errore'); if (await chiedi('Tornare alla cassa?', 'Questo PC smette di stampare gli scontrini delle ricariche PayPal: restano in coda finché non riapri lo spooler.', 'Torna alla cassa')) window.CassaBridge.modo('cassa'); };
   $('#bEsci').onclick = async function () { if (occupato) return avviso('Aspetta la fine della stampa.', 'errore'); if (!await chiedi('Cambiare account?', 'Finché nessuno entra, gli scontrini non escono.', 'Esci')) return; pronto = false; await sb.auth.signOut(); entra(); };

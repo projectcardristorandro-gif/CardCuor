@@ -2,7 +2,7 @@
 (function () {
   if (window.CassaBridge && window.CassaBridge.spoolerAttivo) { location.replace('spooler.html'); return; }      // questo PC lavora come spooler
   var imp = {}, io = { permessi: [] }, cate = [], prod = [], vari = [], aliq = [], stam = [], metodi = [], pag = [], aggiornaPag = null, catSel = null, cli = null, righe = [], sconto = null, idConto = nuovoId(), inviato = false, pagando = false;
-  var tav = null, divisione = null, romana = null, unico = 0, evid = -1, layout = {}, DISP = leggiLocale('renko_dispositivo');
+  var tav = null, divisione = null, romana = null, unico = 0, evid = -1, layout = {}, doc = { cf: '', int: null }, ripreso = null, tasto = { n: '', per: 0 }, ultR = null, DISP = leggiLocale('renko_dispositivo');
   if (!DISP) { DISP = nuovoId(); salvaLocale('renko_dispositivo', DISP); }
   if (!avvia({}, true)) return;
   entra();
@@ -53,7 +53,7 @@
   }
   /* Riporta nel conto aperto i prezzi e le varianti attuali */
   function allinea() {
-    var tolti = 0; righe = righe.filter(function (x) { var p = trova(x.p); if (!p) { tolti++; return false; } if (p.prezzo_libero ? x.base === undefined : true) x.base = p.prezzo_libero ? x.prezzo : Number(p.prezzo); x.nome = p.nome; x.v = (x.v || []).filter(function (id) { return variante(id); }); prezza(x); return true; });
+    var tolti = 0; righe = righe.filter(function (x) { var p = trova(x.p); if (!p) { tolti++; return false; } if (p.prezzo_libero ? x.base === undefined : !x.man) x.base = p.prezzo_libero ? x.prezzo : Number(p.prezzo); x.nome = p.nome; x.v = (x.v || []).filter(function (id) { return variante(id); }); prezza(x); return true; });
     if (tolti) avviso('Tolti dal conto ' + tolti + ' prodotti non più disponibili.', 'errore');
   }
   function variante(id) { return vari.filter(function (x) { return x.id === id; })[0]; }
@@ -99,12 +99,12 @@
   function lordo() { return righe.reduce(function (t, r) { return t + Math.round(r.prezzo * 100) * r.qta; }, 0) / 100; }
   function valSconto() { if (!sconto) return 0; var l = lordo(); return Math.min(l, sconto.tipo === 'perc' ? Math.round(l * sconto.v) / 100 : sconto.v); }
   function totale() { return Math.round((lordo() - valSconto()) * 100) / 100; }
-  function salvaStato() { salvaLocale('renko_cassa_conto', JSON.stringify({ id: idConto, inviato: inviato, cli: cli, righe: righe, sconto: sconto, pag: pag, tav: tav, divisione: divisione, romana: romana })); }
+  function salvaStato() { salvaLocale('renko_cassa_conto', JSON.stringify({ id: idConto, inviato: inviato, cli: cli, righe: righe, sconto: sconto, pag: pag, tav: tav, divisione: divisione, romana: romana, doc: doc, ripreso: ripreso })); }
   function memorizza() { salvaStato(); if (tav && !inviato && !pagando && !divisione && !(romana && romana.pagate)) pianifica(); }
-  function ripristina() { try { var d = JSON.parse(leggiLocale('renko_cassa_conto') || 'null'); if (d && d.id && (d.righe.length || d.inviato || d.tav)) { idConto = d.id; inviato = d.inviato; cli = d.cli; righe = d.righe; righe.forEach(function (x) { x.v = x.v || []; x.nota = x.nota || ''; if (x.base === undefined) x.base = x.prezzo; }); sconto = d.sconto || null; tav = d.tav || null; divisione = d.divisione || null; romana = d.romana || null; if (divisione && !inviato) { righe = divisione.tutte; divisione = null; } pag = d.inviato ? d.pag || [] : []; if (!inviato) allinea(); if (inviato) avviso('C’è un pagamento da verificare: premi Paga per completarlo.', 'errore'); } } catch (e) { /* conto nuovo */ } }
-  function nuovo() { righe = []; cli = null; sconto = null; pag = []; tav = null; divisione = null; romana = null; unico = 0; sporco = false; idConto = nuovoId(); inviato = false; memorizza(); disegna(); }
+  function ripristina() { try { var d = JSON.parse(leggiLocale('renko_cassa_conto') || 'null'); if (d && d.id && (d.righe.length || d.inviato || d.tav)) { idConto = d.id; inviato = d.inviato; cli = d.cli; righe = d.righe; righe.forEach(function (x) { x.v = x.v || []; x.nota = x.nota || ''; if (x.base === undefined) x.base = x.prezzo; }); sconto = d.sconto || null; tav = d.tav || null; divisione = d.divisione || null; romana = d.romana || null; doc = d.doc || { cf: '', int: null }; ripreso = d.ripreso || null; if (divisione && !inviato) { righe = divisione.tutte; divisione = null; } pag = d.inviato ? d.pag || [] : []; if (!inviato) allinea(); if (inviato) avviso('C’è un pagamento da verificare: premi Paga per completarlo.', 'errore'); } } catch (e) { /* conto nuovo */ } }
+  function nuovo() { righe = []; cli = null; sconto = null; pag = []; tav = null; divisione = null; romana = null; doc = { cf: '', int: null }; ripreso = null; ultR = null; unico = 0; sporco = false; idConto = nuovoId(); inviato = false; memorizza(); disegna(); }
 
-  function disegna() { disCat(); disProd(); disConto(); }
+  function disegna() { disTast(); disCat(); disProd(); disConto(); }
   /* I tasti: stessa funzione anche per la modifica del layout */
   function colonne(dove, fisse, minima) { return Math.max(1, Number(fisse) || Math.floor((dove.clientWidth - 14) / minima)); }
   function stileTasto(x, k, col) { return 'background-color:' + esc(k) + ';color:' + esc(x.testo_colore || testoSu(k)) + ';--bordo:' + scurisci(k, 0.32) + ';' + (x.testo_dim ? 'font-size:' + Number(x.testo_dim) + 'px;' : '') + 'grid-column:span ' + Math.min(x.largh || 1, col) + ';grid-row:span ' + (x.alt || 1); }
@@ -129,21 +129,23 @@
     $('#chi').innerHTML = cli ? '<div class="dati"><span><strong>' + esc(cli.nome + ' ' + cli.cognome) + '</strong>Card ' + cli.codice + '</span><b>' + eur(cli.saldo) + '</b></div><div><button class="btn piccolo" id="carica">Carica credito</button> <button class="testo" id="cambia">Cambia</button> <button class="testo" id="senza">Senza cliente</button></div>' : '<div class="vuoti"><button class="btn" id="qr">Leggi QR</button><button class="btn chiaro" id="cerca">Cerca cliente</button></div>';
     if (cli) { $('#carica').onclick = function () { conBlocco(this, function () { return carica(cli); }); }; $('#cambia').onclick = function () { cercaCliente(); }; $('#senza').onclick = function () { if (bloccato(true)) return; cli = null; memorizza(); disConto(); }; } else { $('#qr').onclick = leggiQr; $('#cerca').onclick = function () { cercaCliente(); }; }
     var chip = $('#turni'); if (chip) { chip.hidden = !tav || !!(romana && romana.pagate); if (tav) { var nT = ultimoTurno(), hT = '<span>Aggiungi al</span>'; for (var kT = 1; kT <= nT; kT++) hT += '<button data-t="' + kT + '" aria-pressed="' + (kT === tav.tu) + '">Turno ' + kT + '</button>'; chip.innerHTML = hT + (nT < 9 ? '<button data-t="' + (nT + 1) + '" aria-label="Nuovo turno">+</button>' : ''); chip.onclick = function (e) { var b = e.target.closest('[data-t]'); if (b && tav) { tav.tu = Number(b.dataset.t); disConto(); } }; } }
+    var ch = (ripreso ? '<div class="docR nf"><span>Conto n. <b>' + esc(ripreso.numero) + '</b> da fiscalizzare</span></div>' : '') + (doc.cf ? '<div class="docR"><span>Scontrino parlante <b>' + esc(doc.cf) + '</b></span><button class="testo" data-via="cf">Togli</button></div>' : '') + (doc.int ? '<div class="docR"><span>Fattura a <b>' + esc(Fatture.nome(doc.int)) + '</b></span><button class="testo" data-via="int">Togli</button></div>' : ''); if (ch) $('#chi').insertAdjacentHTML('beforeend', ch);
+    $$('#chi [data-via]').forEach(function (b) { b.onclick = function () { if (bloccato(true)) return; if (b.dataset.via === 'cf') doc.cf = ''; else doc.int = null; salvaStato(); disConto(); }; }); if (righe.indexOf(ultR) < 0) ultR = null; accendi();
     $('#righe').innerHTML = righe.length ? righe.map(function (r, i) { var ex = r.v.map(function (id) { var x = variante(id); return x ? x.nome : ''; }).concat(r.nota || []).filter(Boolean).join(' · '), tr = r.t || 1, testaT = tav && !r.cop && ultimoTurno() > 1 && (!i || righe[i - 1].cop || (righe[i - 1].t || 1) !== tr) ? '<div class="turnoH"><b>Turno ' + tr + '</b><span>' + (tr < tav.turno ? 'servito' : tr === tav.turno ? 'in preparazione' : 'in attesa') + '</span></div>' : '';
-      return testaT + '<div class="riga' + (i === ev ? ' nuova' : '') + (tav && (r.inv || 0) >= r.qta ? ' inviata' : '') + '"><button class="nomeRiga" data-r="' + i + '"><b>' + esc(r.nome) + '</b>' + (ex ? '<em>' + esc(ex) + '</em>' : '') + '<small>' + eur(r.prezzo) + ' · ' + (tav && sospesa(r) ? '<i class="daInviare">' + (r.inv ? (r.qta > r.inv ? r.qta - r.inv + ' da inviare' : 'variata') : 'da inviare') + '</i>' : 'modifica') + '</small></button><div class="qta"><button data-m="' + i + '" aria-label="Togli uno">−</button><b>' + r.qta + '</b><button data-u="' + i + '" aria-label="Aggiungi uno">+</button></div><b class="num">' + num(r.prezzo * r.qta) + '</b></div>'; }).join('') : '<p class="vuoto">' + (tav ? 'Tavolo aperto: tocca i prodotti da ordinare.' : 'Tocca un prodotto per iniziare il conto.') + '</p>';
+      return testaT + '<div class="riga' + (i === ev ? ' nuova' : '') + (r === ultR ? ' attiva' : '') + (tav && (r.inv || 0) >= r.qta ? ' inviata' : '') + '"><button class="nomeRiga" data-r="' + i + '"><b>' + esc(r.nome) + '</b>' + (ex ? '<em>' + esc(ex) + '</em>' : '') + '<small>' + eur(r.prezzo) + (r.man ? ' a mano' : '') + ' · ' + (tav && sospesa(r) ? '<i class="daInviare">' + (r.inv ? (r.qta > r.inv ? r.qta - r.inv + ' da inviare' : 'variata') : 'da inviare') + '</i>' : 'modifica') + '</small></button><div class="qta"><button data-m="' + i + '" aria-label="Togli uno">−</button><b>' + r.qta + '</b><button data-u="' + i + '" aria-label="Aggiungi uno">+</button></div><b class="num">' + num(r.prezzo * r.qta) + '</b></div>'; }).join('') : '<p class="vuoto">' + (tav ? 'Tavolo aperto: tocca i prodotti da ordinare.' : 'Tocca un prodotto per iniziare il conto.') + '</p>';
     var sc = valSconto();
     var inR = romana && romana.pagate, stru = function (l) { return '<div class="strumenti tre">' + l.map(function (x) { return '<button id="' + x[0] + '"' + (x[2] ? ' disabled' : '') + '>' + x[1] + '</button>'; }).join('') + '</div>'; }, no = !righe.length, dai = tav ? daInviare() : [];
     $('#paga').innerHTML = (romana ? '<div class="romana"><div><b>Alla romana in ' + romana.n + '</b><span>' + (inR ? romana.pagate + (romana.pagate === 1 ? ' quota pagata' : ' quote pagate') : 'Uno scontrino a testa') + '</span></div><div class="rPunti">' + Array.apply(null, Array(Math.min(romana.n, 24))).map(function (x, k) { return '<i class="' + (k < romana.pagate ? 'si' : k < romana.pagate + romana.ora ? 'ora' : '') + '"></i>'; }).join('') + '</div><div class="passi riga"><span>Quote da pagare adesso</span><button id="rMeno" aria-label="Una quota in meno"' + (romana.ora > 1 ? '' : ' disabled') + '>−</button><b>' + romana.ora + '</b><button id="rPiu" aria-label="Una quota in più"' + (romana.pagate + romana.ora < romana.n ? '' : ' disabled') + '>+</button></div>' + (inR ? '' : '<button class="testo" id="rVia">Non dividere più</button>') + '</div>'
       : tav ? stru([['preconto', 'Preconto', no], ['sconto', sconto ? 'Cambia sconto' : 'Sconto', no], ['spostaT', 'Sposta'], ['dividi', 'Dividi', no], ['romana', 'Alla romana', no], ['liberaT', 'Libera'], ['avantiT', 'Avanti turno', no], ['logT', 'Comande'], ['altroT', 'Altro…']]) + '<button class="btn comanda" id="comanda"' + (cate.some(function (x) { return x.stampante_id; }) ? '' : ' hidden') + (dai.length ? '' : ' disabled') + '>' + (dai.length ? 'Invia comanda (' + dai.reduce(function (n, x) { return n + x.qta; }, 0) + ')' : 'Comanda inviata') + '</button>'
-        : no ? '' : stru([['preconto', 'Preconto'], ['sconto', sconto ? 'Cambia sconto' : 'Sconto'], ['dividi', 'Dividi'], ['romana', 'Alla romana'], ['sospendi', 'Sospendi'], ['svuota', 'Svuota']]) + (Sala.ci() ? '<button class="btn chiaro largo sulT" id="alTavolo">Metti su un tavolo</button>' : '')) +
-      (sc ? '<div class="parz"><span>Subtotale</span><span>' + eur(lordo()) + '</span></div><div class="parz"><span>Sconto' + (sconto.tipo === 'perc' ? ' ' + String(sconto.v).replace('.', ',') + '%' : '') + '</span><span>−' + eur(sc) + '</span></div>' : '') + '<div class="tot"><span>Totale</span><b>' + eur(t) + '</b></div>' + '<button class="btn verde" id="ok"' + (inviato || t > 0 ? '' : ' disabled') + '>' + (inviato ? 'Verifica pagamento' : romana ? 'Paga ' + nomeQuote().toLowerCase() + ', ' + eur(centQuote() / 100) : 'Paga') + '</button>';
+        : no ? '' : stru([['preconto', 'Preconto'], ['sconto', sconto ? 'Cambia sconto' : 'Sconto'], ['dividi', 'Dividi'], ['romana', 'Alla romana'], ['sospendi', 'Sospendi'], ['svuota', ripreso ? 'Lascia' : 'Svuota']]) + (Sala.ci() && !ripreso ? '<button class="btn chiaro largo sulT" id="alTavolo">Metti su un tavolo</button>' : '')) +
+      (sc ? '<div class="parz"><span>Subtotale</span><span>' + eur(lordo()) + '</span></div><div class="parz"><span>Sconto' + (sconto.tipo === 'perc' ? ' ' + String(sconto.v).replace('.', ',') + '%' : '') + '</span><span>−' + eur(sc) + '</span></div>' : '') + '<div class="tot"><span>Totale</span><b>' + eur(t) + '</b></div>' + '<button class="btn verde" id="ok"' + (inviato || t > 0 ? '' : ' disabled') + '>' + (inviato ? 'Verifica pagamento' : doc.int ? 'Paga e fattura' : romana ? 'Paga ' + nomeQuote().toLowerCase() + ', ' + eur(centQuote() / 100) : 'Paga') + '</button>';
     $('#ok').onclick = conferma; if (ev >= 0) { $('.paga .tot b').classList.add('batte'); }
     if (romana) { $('#rMeno').onclick = function () { romana.ora--; salvaStato(); disConto(); }; $('#rPiu').onclick = function () { romana.ora++; salvaStato(); disConto(); }; if ($('#rVia')) $('#rVia').onclick = function () { if (bloccato()) return; romana = null; salvaStato(); disConto(); }; return; }
     if (righe.length) { $('#dividi').onclick = dividi; $('#romana').onclick = allaRomana; }
     if (tav) { $('#preconto').onclick = function () { conBlocco(this, async function () { await chiediPreconto(); }); }; $('#sconto').onclick = scegliSconto; $('#comanda').onclick = function () { conBlocco(this, inviaComanda); }; $('#spostaT').onclick = spostaTavolo; $('#liberaT').onclick = liberaTavolo; $('#avantiT').onclick = function () { conBlocco(this, avantiTurno); }; $('#logT').onclick = function () { registro('Tavolo ' + nomiTavolo(tav), tav.log); }; $('#altroT').onclick = function () { menuTavolo(null, null); }; return; }
     if (!righe.length) return; if ($('#alTavolo')) $('#alTavolo').onclick = function () { if (!bloccato()) Sala.apri(); };
     $('#preconto').onclick = function () { conBlocco(this, stampaPreconto); }; $('#sconto').onclick = scegliSconto; $('#sospendi').onclick = sospendi;
-    $('#svuota').onclick = async function () { if (bloccato()) return; if (await chiedi('Svuotare il conto?', 'I prodotti inseriti verranno tolti.', 'Svuota', true)) nuovo(); };
+    $('#svuota').onclick = async function () { if (bloccato()) return; if (ripreso) { if (await chiedi('Lasciare il conto n. ' + ripreso.numero + '?', 'Resta tra i conti da fiscalizzare, senza le modifiche fatte adesso. Per salvarle premi Conto.', 'Lascia')) nuovo(); return; } if (await chiedi('Svuotare il conto?', 'I prodotti inseriti verranno tolti.', 'Svuota', true)) nuovo(); };
   }
   /* Dopo un pagamento dall'esito incerto il conto non si tocca finche' non e' chiarito */
   function bloccato(anche) { if (inviato || pagando) { avviso('Prima completa la verifica del pagamento.', 'errore'); return true; } if (!anche && romana && romana.pagate) { avviso('Conto alla romana in corso: completa le quote.', 'errore'); return true; } return false; }
@@ -151,15 +153,15 @@
   $('#cat').onclick = function (e) { var b = e.target.closest('[data-c]'); if (b) { catSel = b.dataset.c; disCat(); disProd(); var q = $('#prod'); q.scrollTop = 0; q.classList.remove('entra'); void q.offsetWidth; q.classList.add('entra'); } };
   $('#prod').onclick = function (e) { var b = e.target.closest('[data-p]'); if (b) { b.classList.remove('battuto'); void b.offsetWidth; b.classList.add('battuto'); aggiungi(b.dataset.p); } };
   async function aggiungi(id) {
-    if (bloccato()) return; var p = trova(id), z = Number(p.prezzo);
-    if (p.prezzo_libero) { if (!puo('prezzo')) return; z = await tastierino(p.nome); if (!z) return; }
-    var r = righe.filter(function (x) { return x.p === p.id && x.base === z && !x.v.length && !x.nota && !x.cop && (!tav || (x.t || 1) === tav.tu); })[0]; if (r) r.qta = Math.min(999, r.qta + 1); else { r = { p: p.id, nome: p.nome, base: z, prezzo: z, qta: 1, v: [], nota: '' }; if (tav) r.t = tav.tu; inserisci(r); }
+    if (bloccato()) return; var p = trova(id), z = Number(p.prezzo), bat = Number(tasto.n) / 100, q = tasto.per || 1, man = false;
+    if (p.prezzo_libero || bat) { if (!puo('prezzo')) return; if (bat) { man = !p.prezzo_libero && bat !== z; z = bat; } else { z = await tastierino(p.nome); if (!z) return; } } pulisciTasto();
+    var r = righe.filter(function (x) { return x.p === p.id && x.base === z && !!x.man === man && !x.v.length && !x.nota && !x.cop && (!tav || (x.t || 1) === tav.tu); })[0]; if (r) r.qta = Math.min(999, r.qta + q); else { r = { p: p.id, nome: p.nome, base: z, prezzo: z, qta: q, v: [], nota: '' }; if (man) r.man = true; if (tav) r.t = tav.tu; inserisci(r); }
     if (tav && tav.preconto) { tav.preconto = false; avviso('Il preconto va rifatto: hai aggiunto un prodotto.'); }
-    evid = righe.indexOf(r); var ei = evid; memorizza(); disConto(); var el = $$('#righe .riga')[ei]; var q = $('#righe'); if (el) { if (el.offsetTop + el.offsetHeight > q.scrollTop + q.clientHeight) q.scrollTop = el.offsetTop + el.offsetHeight - q.clientHeight; else if (el.offsetTop < q.scrollTop) q.scrollTop = el.offsetTop; }
+    ultR = r; evid = righe.indexOf(r); var ei = evid; memorizza(); disConto(); var el = $$('#righe .riga')[ei]; var q = $('#righe'); if (el) { if (el.offsetTop + el.offsetHeight > q.scrollTop + q.clientHeight) q.scrollTop = el.offsetTop + el.offsetHeight - q.clientHeight; else if (el.offsetTop < q.scrollTop) q.scrollTop = el.offsetTop; }
   }
   $('#righe').onclick = function (e) {
-    var b = e.target.closest('button'); if (!b || bloccato()) return; if (b.dataset.r) return modificaRiga(Number(b.dataset.r));
-    var rr = righe[b.dataset.u || b.dataset.m]; if (b.dataset.m && inCucina(rr, rr.qta - 1) && !puo('togli')) return;
+    var b = e.target.closest('button'); if (!b || bloccato()) return; if (b.dataset.r) { ultR = righe[b.dataset.r]; if (Number(tasto.n) || tasto.per) return battiSuRiga(ultR); return modificaRiga(Number(b.dataset.r)); }
+    var rr = righe[b.dataset.u || b.dataset.m]; ultR = rr; if (b.dataset.m && inCucina(rr, rr.qta - 1) && !puo('togli')) return;
     if (b.dataset.u) rr.qta = Math.min(999, rr.qta + 1); else if (--righe[b.dataset.m].qta < 1) togliRiga(Number(b.dataset.m));
     if (tav && rr.cop) { if (rr.qta < 1) tav.mano = true; else tav.coperti = sommaCoperti(); }
     if (!righe.length) sconto = null; memorizza(); disConto();
@@ -174,16 +176,16 @@
   function annotaStorno(r, n) { if (tav && n > 0 && !r.cop) tav.storni.push({ p: r.p, nome: r.nome, v: r.v.slice(), nota: r.nota, qta: n, t: r.t }); }
   function modificaRiga(i) {
     var r = righe[i], p = trova(r.p), l = vari.filter(function (x) { return !x.categoria_id || x.categoria_id === p.categoria_id; });
-    var v = finestra(r.nome, '<div class="due">' + campo('Quantità', 'qta', r.qta, 'type="number" min="1" max="999" inputmode="numeric"') + campo('Nota', 'nota', r.nota, 'maxlength="120" placeholder="Per esempio: ben cotto"') + '</div>' + (tav && !r.cop ? scelta('Turno', 'turno', r.t || 1, Array.apply(null, Array(Math.min(9, ultimoTurno() + 1))).map(function (x, k) { return [k + 1, 'Turno ' + (k + 1)]; })) : '') + (l.length ? '<p class="nota">Varianti</p><div class="varianti">' + l.map(function (x) { return '<button type="button" data-v="' + x.id + '" aria-pressed="' + (r.v.indexOf(x.id) >= 0) + '">' + esc(x.nome) + (Number(x.prezzo) ? '<small>' + (x.prezzo > 0 ? '+' : '') + eur(x.prezzo) + '</small>' : '') + '</button>'; }).join('') + '</div>' : ''),
+    var v = finestra(r.nome, '<div class="due">' + campo('Quantità', 'qta', r.qta, 'type="number" min="1" max="999" inputmode="numeric"') + campo('Prezzo €', 'prezzo', num(r.prezzo), 'inputmode="decimal"' + (puo('prezzo', false) ? '' : ' disabled')) + '</div><div>' + campo('Nota', 'nota', r.nota, 'maxlength="120" placeholder="Per esempio: ben cotto"') + '</div>' + (tav && !r.cop ? scelta('Turno', 'turno', r.t || 1, Array.apply(null, Array(Math.min(9, ultimoTurno() + 1))).map(function (x, k) { return [k + 1, 'Turno ' + (k + 1)]; })) : '') + (l.length ? '<p class="nota">Varianti</p><div class="varianti">' + l.map(function (x) { return '<button type="button" data-v="' + x.id + '" aria-pressed="' + (r.v.indexOf(x.id) >= 0) + '">' + esc(x.nome) + (Number(x.prezzo) ? '<small>' + (x.prezzo > 0 ? '+' : '') + eur(x.prezzo) + '</small>' : '') + '</button>'; }).join('') + '</div>' : ''),
       [{ t: 'Togli dal conto', c: 'rosso', f: function () { if (inCucina(r, 0) && !puo('togli')) return false; if (r.cop && tav) tav.mano = true; togliRiga(i); if (!righe.length) sconto = null; memorizza(); disConto(); } }, { t: 'Indietro' }, { t: 'Salva', c: '', f: function (w) {
         var q = Number(val(w, 'qta')); if (!(q >= 1 && q <= 999 && q % 1 === 0)) { avviso('Quantità non valida.', 'errore'); return false; } var nv = $$('[data-v][aria-pressed=true]', w).map(function (b) { return b.dataset.v; });
-        var prova = { base: r.base, v: nv }; prezza(prova); if (prova.prezzo < 0) { avviso('Il prezzo non può essere negativo.', 'errore'); return false; } var nn = val(w, 'nota').trim(); if (inCucina(r, q) && !puo('togli')) return false; if (r.inv && (nn !== r.nota || nv.slice().sort().join() !== r.v.slice().sort().join())) { annotaStorno(r, r.inv); r.inv = 0; } r.qta = q; r.v = nv; r.nota = nn; r.prezzo = prova.prezzo; if (r.cop && tav) tav.coperti = sommaCoperti(); var nt = $('[name=turno]', w) ? Number(val(w, 'turno')) : 0; if (nt && nt !== (r.t || 1)) { righe.splice(righe.indexOf(r), 1); r.t = nt; inserisci(r); } memorizza(); disConto(); } }]);
+        var nz = leggiImporto(val(w, 'prezzo')), cambiato = val(w, 'prezzo').trim() !== num(r.prezzo); if (cambiato && !(nz >= 0 && nz <= 9999)) { avviso('Prezzo non valido.', 'errore'); return false; } var prova = { base: cambiato ? senzaVarianti(nz, nv) : r.base, v: nv }; prezza(prova); if (prova.prezzo < 0) { avviso('Il prezzo non può essere negativo.', 'errore'); return false; } var nn = val(w, 'nota').trim(); if (inCucina(r, q) && !puo('togli')) return false; if (r.inv && (nn !== r.nota || nv.slice().sort().join() !== r.v.slice().sort().join())) { annotaStorno(r, r.inv); r.inv = 0; } r.qta = q; r.v = nv; r.nota = nn; if (cambiato) { r.base = prova.base; r.man = !p.prezzo_libero && r.base !== Number(p.prezzo) || undefined; } r.prezzo = prova.prezzo; if (r.cop && tav) tav.coperti = sommaCoperti(); var nt = $('[name=turno]', w) ? Number(val(w, 'turno')) : 0; if (nt && nt !== (r.t || 1)) { righe.splice(righe.indexOf(r), 1); r.t = nt; inserisci(r); } memorizza(); disConto(); } }]);
     v.onclick = function (e) { var b = e.target.closest('[data-v]'); if (b) b.setAttribute('aria-pressed', String(b.getAttribute('aria-pressed') !== 'true')); };
   }
   async function stampaPreconto() {
     var s = EscPos.preconto(righe.map(function (r) { return { qta: r.qta, nome: r.nome, prezzo: r.prezzo, dett: r.v.map(function (id) { return variante(id).nome; }).concat(r.nota || []).filter(Boolean).join(', ') }; }), valSconto(), totale(), cli ? cli.nome + ' ' + cli.cognome : '', imp, tav ? 'Tavolo ' + nomiTavolo(tav) + (tav.coperti ? ' - ' + tav.coperti + (tav.coperti === 1 ? ' coperto' : ' coperti') : '') : '');
     if (!await EscPos.pronto()) { finestra('Preconto', '<p class="prova">' + esc(EscPos.manca()) + '.</p><pre class="ricevuta">' + esc(s.testo) + '</pre>', [{ t: 'Chiudi' }, { t: 'Stampa dal browser', c: '', f: function () { window.print(); return false; } }]); return; }
-    try { await EscPos.stampa(s.byte, imp); avviso('Preconto stampato'); } catch (e) { throw new Error('Preconto non stampato: ' + e.message); }
+    try { await EscPos.documento(s, imp); avviso('Preconto stampato'); } catch (e) { throw new Error('Preconto non stampato: ' + e.message); }
   }
   function scegliSconto() {
     if (bloccato() || !puo('sconto')) return;
@@ -266,6 +268,71 @@
     if (e.key === 'Enter') { if (/^rc[0-9a-f]{32}$/i.test(buf)) { e.preventDefault(); daToken(buf); } else if (buf.length > 3 && !aggiornaPag) { var c = buf, p = prod.filter(function (x) { return x.barcode === c; })[0]; e.preventDefault(); if (p) aggiungi(p.id); else avviso('Codice ' + c + ' non trovato.', 'errore'); } buf = ''; } else if (e.key.length === 1) buf += e.key;
   }, true);
 
+  /* ---- tastiera in vendita: importo o quantita', poi un prodotto, una riga del conto o un pagamento */
+  function disTast() {
+    var d = $('#tast'); if (!d) return; var chiusa = leggiLocale('renko_tastiera') || (window.innerWidth <= 640 || window.innerHeight < 620 ? 'chiusa' : 'aperta'); d.classList.toggle('chiusa', chiusa === 'chiusa');
+    d.innerHTML = '<div class="tkN"><div class="tkV"><span id="tkP"></span><b id="tkI"></b></div><div class="tkT">' + ['7', '8', '9', '⌫', '4', '5', '6', '×', '1', '2', '3', 'C', '0', '00', 'Prezzo'].map(function (k) { return '<button type="button" data-k="' + k + '"' + ({ '⌫': ' aria-label="Cancella l’ultima cifra"', '×': ' aria-label="Quantità"', C: ' aria-label="Azzera"' }[k] || '') + '>' + k + '</button>'; }).join('') + '</div></div>' +
+      '<div class="tkD"><div class="tkM">' + metodiMiei().map(function (m) { return '<button type="button" data-pg="' + m.id + '" style="background:' + esc(m.colore) + ';color:' + testoSu(m.colore) + '">' + esc(m.nome) + '</button>'; }).join('') + '</div><div class="tkO"><button type="button" data-d="conto">Conto<small>non fiscale</small></button><button type="button" data-d="cf">C.F. / P.IVA<small>parlante</small></button><button type="button" data-d="fattura">Fattura<small>cerca P.IVA</small></button><button type="button" data-d="tast">' + (chiusa === 'chiusa' ? 'Tastiera' : 'Nascondi') + '<small>numeri</small></button></div></div>'; mostraTasto(); accendi();
+  }
+  function mostraTasto() { if (!$('#tkI')) return; $('#tkP').textContent = tasto.per ? tasto.per + ' ×' : 'Importo'; $('#tkI').textContent = num(Number(tasto.n) / 100); $('#tkI').className = Number(tasto.n) ? 'su' : ''; }
+  function pulisciTasto() { tasto = { n: '', per: 0 }; mostraTasto(); }
+  function accendi() { $$('#tast [data-pg], #tast [data-d=conto]').forEach(function (b) { b.disabled = inviato || pagando || !(totale() > 0); }); }
+  $('#tast').onclick = function (e) {
+    var b = e.target.closest('button'), k; if (!b || b.disabled) return; if (b.dataset.pg) return conBlocco(b, function () { return pagaDiretto(metodi.filter(function (m) { return m.id === b.dataset.pg; })[0]); });
+    if (b.dataset.d) { k = b.dataset.d; if (k === 'tast') { salvaLocale('renko_tastiera', $('#tast').classList.contains('chiusa') ? 'aperta' : 'chiusa'); disTast(); disCat(); disProd(); } else if (k === 'conto') conBlocco(b, contoFinale); else if (k === 'cf') chiediCf(); else chiediFattura(); return; }
+    k = b.dataset.k; if (k === 'C') return pulisciTasto(); if (k === '⌫') { if (tasto.n) tasto.n = tasto.n.slice(0, -1); else tasto.per = 0; }
+    else if (k === '×') { var q = Number(tasto.n); if (!(q >= 1 && q <= 999)) return avviso('Scrivi prima la quantità, per esempio 3 e poi ×.', 'errore'); tasto.per = q; tasto.n = ''; }
+    else if (k === 'Prezzo') { if (!Number(tasto.n)) return avviso('Scrivi l’importo, poi premi Prezzo oppure tocca il prodotto.', 'errore'); if (!ultR) return avviso('Tocca la riga del conto da cambiare.', 'errore'); return battiSuRiga(ultR); }
+    else if ((tasto.n + k).length <= 7) tasto.n = String(Number(tasto.n + k) || ''); mostraTasto();
+  };
+  function senzaVarianti(z, v) { return Math.round((z - v.reduce(function (t, id) { return t + Number(variante(id).prezzo); }, 0)) * 100) / 100; }
+  /* Numero battuto e poi toccata una riga: ne cambia quantita' e prezzo */
+  function battiSuRiga(r) {
+    if (bloccato()) return; var z = Number(tasto.n) / 100, q = tasto.per; if (z) { if (!puo('prezzo')) return; var ba = senzaVarianti(z, r.v), p = trova(r.p); if (ba < 0) return avviso('Il prezzo è più basso delle sue varianti.', 'errore'); r.base = ba; if (!p.prezzo_libero && ba !== Number(p.prezzo)) r.man = true; else delete r.man; prezza(r); }
+    if (q) { if (inCucina(r, q) && !puo('togli')) return; r.qta = q; if (tav && r.cop) tav.coperti = sommaCoperti(); } pulisciTasto(); if (tav && tav.preconto) { tav.preconto = false; avviso('Il preconto va rifatto: il conto è cambiato.'); } evid = righe.indexOf(r); memorizza(); disConto();
+  }
+  /* Tasto di pagamento toccato in vendita: incassa tutto ed emette subito. Con un importo battuto: contanti ricevuti (resto) o pagamento in parte */
+  async function pagaDiretto(m) {
+    if (inviato || pagando || !righe.length || !puo('incassa')) return; if ((m.tipo === 'card' || m.chiede_cliente) && !cli) return cercaCliente(function () { conBlocco(null, function () { return pagaDiretto(m); }); });
+    if (m.tipo === 'card' && Rete.giu()) return avviso('Senza rete non si può usare la card: il saldo sta nel cloud. Scegli un altro pagamento.', 'errore'); if (tav) { var t = tav; await salvaTavolo(); if (tav !== t) return; }
+    var T = romana ? centQuote() : cent(totale()), x = Number(tasto.n); pulisciTasto(); pag = []; if (x && x < T || m.tipo === 'card' && cent(cli.saldo) < T) return finestraPagamento({ m: m, x: x }); if (x > T && m.tipo !== 'contanti') avviso('Importo ridotto a quello da pagare: il resto si dà solo sui contanti.');
+    pag = [{ id: m.id, importo: T, ricevuto: m.tipo === 'contanti' && x > T ? x : T }]; try { await paga(); } finally { if (!inviato && !pagando) pag = []; }
+  }
+  /* ---- scontrino parlante e fattura: si scelgono prima di pagare */
+  function chiediCf() {
+    if (bloccato(true)) return; finestra('Scontrino parlante', campo('Codice fiscale o partita IVA del cliente', 'cf', doc.cf, 'maxlength="18" autocomplete="off" autocapitalize="characters" placeholder="Anche con il lettore della tessera sanitaria"') + '<p class="nota">Esce stampato sullo scontrino fiscale di questo conto.</p>', [{ t: 'Indietro' }, { t: 'Metti sullo scontrino', c: '', f: function (v) { var c = Fatture.pulisci(val(v, 'cf')); if (!Fatture.cfOk(c)) { avviso('Codice fiscale o partita IVA non validi: controlla i caratteri.', 'errore'); return false; } doc = { cf: c, int: null }; salvaStato(); disConto(); } }]);
+  }
+  function chiediFattura() { if (bloccato(true)) return; if (Rete.giu()) return avviso('Senza rete la fattura non si può fare: emetti lo scontrino e falla dopo da Movimenti.', 'errore'); Fatture.scegli('Fattura: cerca il cliente', function (k) { doc = { cf: '', int: k }; salvaStato(); disConto(); avviso('Adesso scegli il pagamento: esce la fattura al posto dello scontrino.'); }); }
+  /* Quello che accompagna la vendita: codice fiscale, fattura, conto non fiscale che si sta fiscalizzando */
+  function extraVendita(par) {
+    var e = {}; if (doc.int) e.fattura = doc.int.id; else if (doc.cf) e.cf = doc.cf;
+    if (ripreso) { e.nf = ripreso.id; if (ripreso.versione) e.nf_versione = ripreso.versione; if (divisione && divisione.resta.length) e.nf_resta = { dati: { righe: divisione.resta, sconto: sconto, cli: divisione.cli }, totale: divisione.totResta, voci: vociConto(divisione.resta) }; else if (romana && romana.pagate + romana.ora < romana.n) e.nf_resta = { dati: { righe: righe, sconto: sconto, cli: cli, romana: { n: romana.n, pagate: romana.pagate + romana.ora } }, totale: (cent(totale()) - Math.round(cent(totale()) * (romana.pagate + romana.ora) / romana.n)) / 100, sconto: valSconto() }; }
+    return Object.keys(e).length ? e : null;
+  }
+  /* ---- conto non fiscale: chiude il tavolo o la vendita, si fiscalizza dopo da Movimenti */
+  function vociConto(l) { return l.map(function (r) { return { qta: r.qta, nome: r.nome, prezzo: r.prezzo, dett: r.v.map(function (id) { return variante(id).nome; }).concat(r.nota || []).filter(Boolean).join(', ') }; }); }
+  async function contoFinale() {
+    if (bloccato() || !righe.length || !puo('incassa')) return; if (romana) return avviso('Togli prima la divisione alla romana.', 'errore'); if (!(totale() > 0)) return avviso('Il totale deve essere maggiore di zero.', 'errore'); if (tav && daInviare().length) { await inviaComanda(); if (!tav) return; } if (tav) { var t0 = tav; await salvaTavolo(); if (tav !== t0) return; } var t = tav;
+    if (!await chiedi(ripreso ? 'Rimettere il conto n. ' + ripreso.numero + ' tra quelli da fiscalizzare?' : t ? 'Chiudere il tavolo ' + nomiTavolo(t) + ' come conto?' : 'Chiudere come conto?', 'Stampa un conto NON fiscale da ' + eur(totale()) + (t ? ' e libera il tavolo' : '') + '. Non è un incasso: resta in Movimenti, Conti, finché non emetti lo scontrino o la fattura.', ripreso ? 'Salva e stampa' : 'Chiudi come conto')) return;
+    var x = { id: ripreso ? ripreso.id : idConto, salvataggio: nuovoId(), versione: ripreso ? ripreso.versione : null, totale: totale(), sconto: valSconto(), cliente: cli ? cli.nome + ' ' + cli.cognome : '', dati: { righe: righe, sconto: sconto, cli: cli, log: t ? t.log : [] }, voci: vociConto(righe), creato_il: new Date().toISOString(), operatore_nome: io.nome, tavolo: t ? nomiTavolo(t) : ripreso ? ripreso.tavolo : null, sala: t ? t.sala : ripreso ? ripreso.sala : null, coperti: t ? t.coperti : ripreso ? ripreso.coperti : null, numero: ripreso ? ripreso.numero : null }, n = null; if (t) { x.tconto = t.id; x.tversione = t.versione; } x = JSON.parse(JSON.stringify(x));
+    if (!Rete.giu()) try { n = await rpc('conto_nf_salva', { p: x }); } catch (e) { if (!isRete(e) || !await Rete.caduta()) throw e; }
+    if (n) { Rete.nfTogli(n.id); Rete.tieni('nfc', Rete.preso('nfc').concat(n)); if (t) Rete.notaTavolo({ id: t.id, chiuso: true }); Copia.presto(); }
+    else { if (t) { var s = statoPieno(t); s.chiuso = true; s.dati = { righe: [] }; s.totale = 0; s.firme.push(x.salvataggio); await Rete.chiedi('salva', s); } n = await Rete.nfMetti(x); }
+    var gc = !t && !ripreso ? comande({ righe: righe.map(function (r) { return vociRiga(r, r.qta); }) }) : []; nuovo(); avviso('Conto n. ' + n.numero + ' chiuso: è in Movimenti'); stampaNf(n, false);
+    gc.forEach(function (g) { EscPos.stampa(EscPos.comanda({ titolo: 'CONTO N. ' + n.numero, sala: '', creato_il: n.creato_il, operatore: n.operatore_nome, cliente: n.cliente }, g.righe, g.st, false).byte, EscPos.conStampante(g.st)).catch(function (e) { avviso('Comanda ' + g.st.nome + ' NON stampata: ' + e.message, 'errore'); }); }); if (t) Sala.apri(); if (io.operatore && imp.operatore_richiedi === 'conto') blocca();
+  }
+  async function stampaNf(n, copia) { var s = EscPos.contoNf(n, imp, copia); if (!await EscPos.pronto()) return finestra('Conto n. ' + n.numero, '<p class="prova">' + esc(EscPos.manca()) + '.</p><pre class="ricevuta">' + esc(s.testo) + '</pre>', [{ t: 'Chiudi' }, { t: 'Stampa dal browser', c: '', f: function () { window.print(); return false; } }]); try { await EscPos.documento(s, imp); avviso('Conto n. ' + n.numero + ' stampato'); } catch (e) { avviso('Conto non stampato: ' + e.message + '. Ristampalo da Movimenti.', 'errore'); } }
+  function preconti() { var s = Rete.preso('sala'); return s ? s.conti.filter(function (k) { return k.preconto_il; }).map(function (k) { return { preconto: true, voci: [], nome: nomiTavolo({ nome: nomeDi(k.tavolo_id), collegati: k.dati.collegati }), creato_il: k.preconto_il, totale: k.totale }; }) : []; }
+  function rigaNf(c, i) { return '<button class="scelta" data-i="' + i + '"><span><b>' + (c.preconto ? 'Preconto · Tavolo ' + esc(c.nome) : 'Conto n. ' + esc(c.numero) + (c.tavolo ? ' · Tavolo ' + esc(c.tavolo) : '') + (c.cliente ? ' · ' + esc(c.cliente) : '')) + '</b><small>' + dataOra(c.creato_il) + (c.preconto ? ' · tavolo ancora aperto' : ' · <b class="daFare">DA FISCALIZZARE</b>') + (c.qui ? ' · da inviare' : '') + (c.dati && c.dati.romana ? ' · ' + c.dati.romana.pagate + ' quote su ' + c.dati.romana.n + ' pagate' : '') + '</small></span><b>' + eur(c.totale) + '</b></button>'; }
+  function apriNf(n) {
+    var az = [{ t: 'Chiudi' }, { t: 'Ristampa', f: async function () { await stampaNf(n, true); return false; } }]; if (puo('annulla', false) && !n.qui && !Rete.giu()) az.push({ t: 'Annulla conto', c: 'rosso', f: function () { setTimeout(function () { annullaNf(n); }, 0); } });
+    az.push({ t: 'Riprendi e fiscalizza', c: 'verde', f: function () { return riprendiNf(n); } }); finestra('Conto n. ' + n.numero, '<p class="prova">Non fiscale. Riprendilo per emettere scontrino o fattura, anche cambiando i prodotti o dividendolo.</p><pre class="ricevuta">' + esc(EscPos.contoNf(n, imp, true).testo) + '</pre>', az);
+  }
+  function annullaNf(n) { finestra('Annullare il conto n. ' + n.numero + '?', '<p>Non si potrà più fiscalizzare. Resta visibile in Admin, Conti, con il motivo.</p>' + campo('Motivo', 'motivo', '', 'maxlength="200"'), [{ t: 'Indietro' }, { t: 'Annulla conto', c: 'rosso', f: async function (v) { var m = val(v, 'motivo').trim(); if (!m) { avviso('Scrivi il motivo dell’annullo.', 'errore'); return false; } await rpc('conto_nf_annulla', { p_id: n.id, p_motivo: m }); Rete.nfTogli(n.id); avviso('Conto annullato'); } }]); }
+  function riprendiNf(n) {
+    if (bloccato()) return false; if (tav || righe.length) { avviso('Prima chiudi, paga o sospendi il conto aperto.', 'errore'); return false; } var d = JSON.parse(JSON.stringify(n.dati)); nuovo(); righe = d.righe; righe.forEach(function (r) { delete r.t; delete r.inv; }); sconto = d.sconto || null; cli = d.cli || null; if (d.romana) romana = { n: d.romana.n, pagate: d.romana.pagate, ora: 1 };
+    ripreso = { id: n.id, numero: n.numero, versione: n.versione || null, tavolo: n.tavolo, sala: n.sala, coperti: n.coperti }; if (!romana) allinea(); Sala.chiudi(); memorizza(); disConto(); if (!romana && cent(totale()) !== cent(n.totale)) avviso('Da allora i prezzi in archivio sono cambiati: il totale era ' + eur(n.totale) + '.', 'errore');
+  }
   function conferma() { if (!inviato && !puo('incassa')) return; if (inviato) return conBlocco($('#ok'), paga); conBlocco($('#ok'), async function () { if (tav) await salvaTavolo(); pag = []; finestraPagamento(); }); }
   /* ---- pagamento: uno o piu' metodi, con resto sui contanti. Importi in centesimi */
   function cent(x) { return Math.round(Number(x) * 100); }
@@ -273,11 +340,11 @@
   /* Quote alla romana, in centesimi: stesso arrotondamento del database, quindi la somma torna sempre */
   function centQuote() { var T = cent(totale()), p = romana.pagate; return Math.round(T * (p + romana.ora) / romana.n) - Math.round(T * p / romana.n); }
   function nomeQuote() { var a = romana.pagate + 1, z = romana.pagate + romana.ora; return (a === z ? 'Quota ' + a : 'Quote ' + a + '-' + z) + ' di ' + romana.n; }
-  function finestraPagamento() {
+  function finestraPagamento(avvio) {
     var T = romana ? centQuote() : cent(totale()), dig = 0, metodi = metodiMiei(), quotaDi = romana || divisione ? 0 : unico || (tav && tav.coperti) || 0, cash = metodi.filter(function (m) { return m.tipo === 'contanti'; })[0];
     if (!metodi.length) return avviso('Nessun pagamento attivo: creali in Archivi → Pagamenti.', 'errore');
     var v = finestra(romana ? 'Pagamento, ' + nomeQuote().toLowerCase() : 'Pagamento', '<div class="pagG"><div id="pRie"></div><div><div class="visore" id="pVis"></div><div class="tasti" id="pTas">' + ['1', '2', '3', '4', '5', '6', '7', '8', '9', '00', '0', '⌫'].map(function (k) { return '<button type="button">' + k + '</button>'; }).join('') + '</div>' + (cash ? '<div class="banconote" id="pBan">' + [5, 10, 20, 50, 100].map(function (x) { return '<button type="button" data-b="' + x + '">' + x + ' €</button>'; }).join('') + '</div>' : '') + '</div><div class="metodi" id="pMet">' + metodi.map(function (m) { return '<button type="button" data-m="' + m.id + '" style="background:' + esc(m.colore) + ';color:' + testoSu(m.colore) + '">' + esc(m.nome) + '</button>'; }).join('') + '</div></div>',
-      [{ t: 'Indietro' }, { t: fiscaleSi() ? 'Emetti scontrino' : 'Conferma e stampa', c: 'verde grande', f: paga }], 'pagamento');
+      [{ t: 'Indietro' }, { t: doc.int ? 'Emetti fattura' : fiscaleSi() ? 'Emetti scontrino' : 'Conferma e stampa', c: 'verde grande', f: paga }], 'pagamento');
     aggiornaPag = dis; v.allaChiusura = function () { aggiornaPag = null; if (inviato) return; pag = []; unico = 0; if (divisione) { righe = divisione.tutte; divisione = null; salvaStato(); disConto(); } };
     function messo() { return pag.reduce(function (t, p) { return t + p.importo; }, 0); }
     function trovaM(id) { return metodi.filter(function (m) { return m.id === id; })[0]; }
@@ -304,20 +371,22 @@
       if (b.dataset.m) metti(trovaM(b.dataset.m)); else if (b.dataset.b) metti(cash, Number(b.dataset.b) * 100); else if (b.dataset.t) { pag.splice(b.dataset.t, 1); dis(); } else if (b.dataset.q) { dig = Number(b.dataset.q); dis(); }
       else if (b.parentNode.id === 'pTas') { var k = b.textContent; dig = k === '⌫' ? Math.floor(dig / 10) : Math.min(9999900, Number(String(dig) + k)); dis(); }
     };
-    dis();
+    dis(); if (avvio) metti(avvio.m, avvio.x);
   }
   function conCard() { return pag.some(function (p) { var m = metodi.filter(function (x) { return x.id === p.id; })[0]; return m && m.tipo === 'card'; }); }
   async function paga() {
     if (pagando) return; pagando = true; var dubbio = inviato; try { await Rete.controlla(); } catch (e) { /* lo dice la richiesta */ }
     if (Rete.giu() && conCard()) { pagando = false; avviso(dubbio ? 'Senza rete non posso sapere se il pagamento con la card è passato: premi “Verifica pagamento” quando torna.' : 'Senza rete non si può usare la card: togli quel pagamento e scegline un altro.', 'errore'); return false; }
-    inviato = true; memorizza(); var qui = null, fuori = false, c, rom = romana, nuove = rom && rom.pagate ? [] : tav ? daInviare() : rom ? righe.map(function (r) { return vociRiga(r, r.qta); }) : null, eraTav = tav, div = divisione;
+    if (doc.int && Rete.giu()) { pagando = false; avviso('Senza rete la fattura non si può fare. Togli il cliente ed emetti lo scontrino: la fattura la fai dopo, da Movimenti.', 'errore'); return false; }
+    inviato = true; memorizza(); var ripr = ripreso, conFat = !!doc.int, qui = null, fuori = false, c, rom = romana, nuove = rom && rom.pagate ? [] : tav ? daInviare() : rom ? righe.map(function (r) { return vociRiga(r, r.qta); }) : null, eraTav = tav, div = divisione;
     try {
-      var par = { p_conto: idConto, p_cliente: cli ? cli.id : null, p_righe: righe.map(function (r) { return { prodotto_id: r.p, qta: r.qta, prezzo: r.base, varianti: r.v, nota: r.nota }; }), p_sconto: valSconto(), p_pagamenti: pag.map(function (p) { return { id: p.id, importo: p.importo / 100, ricevuto: p.ricevuto / 100 }; }) };
+      var par = { p_conto: idConto, p_cliente: cli ? cli.id : null, p_righe: righe.map(function (r) { return { prodotto_id: r.p, qta: r.qta, prezzo: r.base, prezzo_mano: r.man ? r.base : undefined, varianti: r.v, nota: r.nota }; }), p_sconto: valSconto(), p_pagamenti: pag.map(function (p) { return { id: p.id, importo: p.importo / 100, ricevuto: p.ricevuto / 100 }; }) };
       if (tav) { par.p_tconto = tav.id; par.p_versione = tav.versione; par.p_resta = divisione ? Object.assign({ righe: divisione.resta, sconto: sconto, cli: divisione.cli, storni: [] }, extra()) : null; par.p_totale_resta = divisione ? divisione.totResta : romana ? (cent(totale()) - Math.round(cent(totale()) * (romana.pagate + romana.ora) / romana.n)) / 100 : 0; }
+      var ext = extraVendita(par); if (ext) par.p_extra = ext;
       if (romana) par.p_quota = { n: romana.n, da: romana.pagate + 1, a: romana.pagate + romana.ora };
-      if (!conCard()) try { qui = Rete.calcola(par, { prod: prod, cate: cate, vari: vari, aliq: aliq, metodi: metodi, imp: imp }, { id: io.operatore && io.operatore.id, nome: io.nome, cliente: cli ? cli.nome + ' ' + cli.cognome : '', tavolo: tav && tav.nome, sala: tav && tav.sala }); if (tav && !divisione && !(romana && romana.pagate + romana.ora < romana.n)) { qui.p.coperti = qui.c.coperti = tav.coperti; qui.p.comande_log = qui.c.comande_log = tav.log; } } catch (x) { if (Rete.giu()) { inviato = dubbio; pagando = false; memorizza(); disConto(); throw x; } }
+      if (!conCard() && !conFat) try { qui = Rete.calcola(par, { prod: prod, cate: cate, vari: vari, aliq: aliq, metodi: metodi, imp: imp }, { id: io.operatore && io.operatore.id, nome: io.nome, cliente: cli ? cli.nome + ' ' + cli.cognome : '', tavolo: tav ? tav.nome : ripr && ripr.tavolo, sala: tav ? tav.sala : ripr && ripr.sala }); if (ext) { if (ext.cf) qui.p.cf = qui.c.cf = ext.cf; if (ext.nf) { qui.p.nf = ext.nf; qui.p.nf_resta = ext.nf_resta; qui.c.conto_nf = ripr.numero; } } if (tav && !divisione && !(romana && romana.pagate + romana.ora < romana.n)) { qui.p.coperti = qui.c.coperti = tav.coperti; qui.p.comande_log = qui.c.comande_log = tav.log; } } catch (x) { if (Rete.giu()) { inviato = dubbio; pagando = false; memorizza(); disConto(); throw x; } }
       if (!Rete.giu()) try {
-        c = await Promise.race([rpc(tav ? 'cassa_paga_tavolo' : 'cassa_paga', par), new Promise(function (x, no) { setTimeout(function () { no(new Error('timeout')); }, conCard() ? 20000 : 8000); })]); c.qui = qui;
+        c = await Promise.race([rpc(tav ? 'cassa_paga_tavolo' : 'cassa_paga', par), new Promise(function (x, no) { setTimeout(function () { no(new Error('timeout')); }, conCard() || conFat ? 20000 : 8000); })]); c.qui = qui;
       } catch (e) { if (!qui || e.code && !isRete(e) || !await Rete.caduta()) throw e; dubbio = true; }
       if (!c) {                                          // senza rete: stesso codice, quindi se il primo invio era arrivato non raddoppia
         var via = null; fuori = true;
@@ -340,9 +409,10 @@
       if (cli) { try { var a = await rpc('staff_cerca_clienti', { p_testo: String(cli.codice) }); if (a[0] && a[0].id === cli.id) cli.saldo = Number(a[0].saldo); } catch (x) { /* resta il vecchio */ } }
       disConto(); if (aggiornaPag) aggiornaPag(); throw e;
     }
-    pagando = false; var sc0 = sconto, ri0 = righe; nuovo();
-    if (rom && rom.pagate + rom.ora < rom.n && (!eraTav || c.tavolo_versione)) { righe = ri0; sconto = sc0; romana = { n: rom.n, pagate: rom.pagate + rom.ora, ora: 1 }; if (eraTav) { tav = eraTav; tav.versione = c.tavolo_versione; tav.att = null; } salvaStato(); disConto(); }
-    if (div && !eraTav) { righe = div.resta; sconto = sc0; cli = div.cli; salvaStato(); disConto(); }
+    pagando = false; var sc0 = sconto, ri0 = righe; nuovo(); if (ripr && !fuori && !(par.p_extra && par.p_extra.nf_resta)) Rete.nfTogli(ripr.id);
+    function ancora() { if (ripr) { ripreso = Object.assign({}, ripr, { versione: fuori ? null : c.nf_versione || null }); salvaStato(); disConto(); } }
+    if (rom && rom.pagate + rom.ora < rom.n && (!eraTav || c.tavolo_versione)) { righe = ri0; sconto = sc0; romana = { n: rom.n, pagate: rom.pagate + rom.ora, ora: 1 }; if (eraTav) { tav = eraTav; tav.versione = c.tavolo_versione; tav.att = null; } salvaStato(); disConto(); ancora(); }
+    if (div && !eraTav) { righe = div.resta; sconto = sc0; cli = div.cli; salvaStato(); disConto(); if (div.resta.length) ancora(); }
     if (eraTav && div && c.tavolo_versione) { tav = eraTav; tav.versione = c.tavolo_versione; tav.preconto = false; tav.att = null; tav.storni = []; righe = div.resta; sconto = sc0; cli = div.cli; salvaStato(); disConto(); }
     if (eraTav) { if (fuori) { if (tav && tav.versione === -1) { tav.versione = null; salvaStato(); } } else if (!tav) Rete.notaTavolo({ id: eraTav.id, chiuso: true }); else Rete.notaTavolo(Object.assign(tavoloQui(), { versione: tav.versione })); }
     if (!fuori) { Copia.metti('conti', c); Copia.presto(); }
@@ -381,7 +451,7 @@
   }
   function mostraFiscale(v, c) {
     var st = $('#st', v), b = [], t = c.fiscale_msg || ''; st.hidden = false;
-    if (!document.body.contains(v) && c.fiscale !== 'emesso') avviso((c.ricarica ? 'Ricarica di ' + c.cliente + ': scontrino fiscale da controllare in Carica credito, Ultime ricariche.' : 'Conto n. ' + c.numero + ': scontrino fiscale da controllare in Ultimi conti.'), 'errore'); if (c.fiscale !== 'emesso' && document.hidden) avvisoTablet('Scontrino fiscale da controllare', (c.ricarica ? 'Ricarica di ' + c.cliente : 'Conto n. ' + c.numero) + (t ? ': ' + t : ''));
+    if (!document.body.contains(v) && c.fiscale !== 'emesso') avviso((c.ricarica ? 'Ricarica di ' + c.cliente + ': scontrino fiscale da controllare in Carica credito, Ultime ricariche.' : 'Conto n. ' + c.numero + ': scontrino fiscale da controllare in Movimenti.'), 'errore'); if (c.fiscale !== 'emesso' && document.hidden) avvisoTablet('Scontrino fiscale da controllare', (c.ricarica ? 'Ricarica di ' + c.cliente : 'Conto n. ' + c.numero) + (t ? ': ' + t : ''));
     if (c.fiscale === 'emesso') { st.className = 'prova bene'; st.textContent = t ? t + (docN(c.fiscale_rif) ? '. ' + docN(c.fiscale_rif) : '') : 'Scontrino fiscale emesso' + (c.fiscale_rif ? ': ' + c.fiscale_rif : '') + '.'; if (/^Inviato senza conferma/.test(t) && puo('annulla', false)) b.push(['Non è uscito', no]); }
     else if (c.fiscale === 'incerto' || c.fiscale === 'in_corso') { st.className = 'prova ko'; st.textContent = (t || 'Non so se lo scontrino fiscale è uscito. Guarda la fiscale') + '.'; b.push(['È uscito', function () { return registraEsito(c, { esito: 'emesso', messaggio: 'Confermato dall’operatore' }); }], ['Non è uscito', no]); }
     else { st.className = 'prova ko'; st.textContent = 'Scontrino fiscale NON emesso' + (t ? ': ' + t : '') + '.'; b.push(['Emetti scontrino fiscale', function () { return emetti(v, c); }]); }
@@ -398,6 +468,11 @@
       v.allaChiusura = function () { if (tav || righe.length) return; if (eraTav) Sala.apri(); if (io.operatore && imp.operatore_richiedi === 'conto') blocca(); };
     }
     if (nuove && nuove.length) c.comandeNuove = comande({ righe: nuove });
+    if (c.tipo_doc === 'fattura' && c.fattura) {
+      var cF = c.gia_registrato || c.conto_nf ? [] : nuove ? c.comandeNuove || [] : comande(c), z = finestra('Pagato: ' + eur(c.totale), testaEsito(c) + '<p class="prova bene" id="fatT">Fattura n. ' + esc(c.fattura.numero) + ' fatta. ' + (c.fattura.stato === 'da_inviare' ? 'È ancora da inviare a SDI.' : 'Parte da sola verso SDI.') + '</p><p id="st" class="prova" hidden></p><div id="stc"></div>', [{ t: 'Apri fattura', f: function () { return Fatture.apri(c.fattura.id, function () { Copia.presto(); }).then(function () { return false; }); } }, { t: 'Stampa copia', f: async function () { await Fatture.stampaCopia(await rpc('fattura_leggi', { p_id: c.fattura.id })); avviso('Copia stampata'); return false; } }].concat(c.fattura.stato === 'da_inviare' ? [{ t: 'Invia a SDI', f: async function () { await rpc('fattura_azione', { p_id: c.fattura.id, p_azione: 'invia' }); $('#fatT', z).textContent = 'Fattura n. ' + c.fattura.numero + (Fatture.haPec() ? ': invio in corso.' : ': parte dal dispositivo che ha la PEC impostata.'); $$('.azioni .btn', z)[2].hidden = true; Fatture.parti(); return false; } }] : []).concat({ t: 'Nuovo conto', c: 'verde' }), 'larga');
+      dopo(z); stampaComande(z, c, cF, false); Fatture.parti(); return;
+    }
+    if (c.conto_nf && !nuove) nuove = [];
     if (c.fiscale && c.fiscale !== 'no') {
       var cf = c.gia_registrato ? [] : nuove ? c.comandeNuove || [] : comande(c), w = finestra('Pagato: ' + eur(c.totale), testaEsito(c) + (c.gia_registrato && comande(c).length ? '<p class="prova">Pagamento già registrato prima: controlla se le comande sono uscite.</p>' : '') + '<p id="st" class="prova" hidden></p><div id="stc"></div>', [{ t: 'Ristampa comande', f: async function () { await stampaComande(w, c, comande(c), true); return false; } }, { t: 'Nuovo conto', c: 'verde' }]);
       dopo(w); if (!comande(c).length || c.romana) $('.azioni .btn', w).hidden = true; stampaComande(w, c, cf, false);
@@ -414,26 +489,31 @@
   async function stampa(v, s, copie) {
     var st = $('#st', v); st.hidden = false; st.textContent = 'Stampa in corso…';
     if (!await EscPos.pronto()) { st.innerHTML = 'Scontrino non stampato. ' + esc(EscPos.manca()) + '. <button class="testo">Stampa dal browser</button>'; $('button', st).onclick = function () { window.print(); }; return; }
-    try { for (var i = 0; i < copie; i++) await EscPos.stampa(s.byte, imp); st.textContent = 'Scontrino stampato.'; } catch (e) { st.textContent = 'Il pagamento è registrato, ma la stampa non è riuscita: ' + e.message + '. Controlla la stampante e premi Ristampa.'; }
+    try { for (var i = 0; i < copie; i++) await EscPos.documento(s, imp); st.textContent = 'Scontrino stampato.'; } catch (e) { st.textContent = 'Il pagamento è registrato, ma la stampa non è riuscita: ' + e.message + '. Controlla la stampante e premi Ristampa.'; }
   }
   function daControllare(c) { return (c.stato === 'pagato' || c.stato === 'valida') && ['da_emettere', 'in_corso', 'errore', 'incerto'].indexOf(c.fiscale) >= 0; }
   function rigaDoc(c) { var d = c.fiscale === 'emesso' ? docN(c.fiscale_rif) : '', a = c.annullo_fiscale === 'emesso' ? docN(c.annullo_rif) : ''; return d ? '<br><b class="docN">' + esc(d) + (a ? ', annullato con ' + esc(a.toLowerCase()) : '') + '</b>' : ''; }
   function rigaUltimi(c, i) {
     var r = !!c.ricarica, via = c.stato === 'annullato' || c.stato === 'annullata';
-    return '<button class="scelta" data-i="' + i + '"><span><b>' + (r ? 'Ricarica · ' + esc(c.cliente) + ' (' + esc(c.codice) + ')' : 'N. ' + esc(c.numero) + ' · ' + esc(c.cliente || '—') + (c.tavolo ? ' · Tavolo ' + esc(c.tavolo) : '')) + '</b><small>' + dataOra(c.creato_il) + (c.qui ? ' · <b class="daFare">DA INVIARE</b>' : '') + (via ? ' · ' + (r ? 'ANNULLATA' : 'ANNULLATO') : '') + (daControllare(c) ? ' · <b class="daFare">SCONTRINO FISCALE DA CONTROLLARE</b>' : annulloDaFare(c) ? ' · <b class="daFare">ANNULLO FISCALE DA STAMPARE</b>' : '') + rigaDoc(c) + '</small></span><b>' + eur(r ? c.importo : c.totale) + '</b></button>';
+    return '<button class="scelta" data-i="' + i + '"><span><b>' + (r ? 'Ricarica · ' + esc(c.cliente) + ' (' + esc(c.codice) + ')' : 'N. ' + esc(c.numero) + ' · ' + esc(c.cliente || (c.fattura ? 'Fattura n. ' + c.fattura.numero : '—')) + (c.tavolo ? ' · Tavolo ' + esc(c.tavolo) : '')) + '</b><small>' + dataOra(c.creato_il) + (c.qui ? ' · <b class="daFare">DA INVIARE</b>' : '') + (c.cf ? ' · ' + esc(c.cf) : '') + (c.fattura && ['inviata', 'consegnata'].indexOf(c.fattura.stato) < 0 ? ' · <b class="daFare">FATTURA ' + esc(Fatture.STATI[c.fattura.stato][0].toUpperCase()) + '</b>' : '') + (via ? ' · ' + (r ? 'ANNULLATA' : 'ANNULLATO') : '') + (daControllare(c) ? ' · <b class="daFare">SCONTRINO FISCALE DA CONTROLLARE</b>' : annulloDaFare(c) ? ' · <b class="daFare">ANNULLO FISCALE DA STAMPARE</b>' : '') + rigaDoc(c) + '</small></span><b>' + eur(r ? c.importo : c.totale) + '</b></button>';
   }
   /* Gli elenchi si aprono dalla copia sul dispositivo; se dal cloud arriva qualcosa di nuovo si ridisegnano */
-  function elencoVivo(titolo, righe, tocco, vuoto) {
-    var d = [], prima = null, v = finestra(titolo, '<p class="aggiorno" id="agg"></p><div id="ult"></div>', [{ t: 'Chiudi' }], 'larga');
-    function dis() { d = righe(); var h = d.map(rigaUltimi).join('') || '<p class="vuoto">' + (Copia.vuota() && !Rete.giu() ? 'Carico i dati la prima volta…' : vuoto) + '</p>'; if (h !== prima) { prima = h; $('#ult', v).innerHTML = h; } }
+  function elencoVivo(titolo, righe, tocco, vuoto, schede) {
+    var d = [], prima = null, v = finestra(titolo, (schede || '') + '<p class="aggiorno" id="agg"></p><div id="ult"></div>', [{ t: 'Chiudi' }], 'larga');
+    function dis() { d = righe(); var h = d.map(function (c, i) { return c.voci ? rigaNf(c, i) : rigaUltimi(c, i); }).join('') || '<p class="vuoto">' + (Copia.vuota() && !Rete.giu() ? 'Carico i dati la prima volta…' : vuoto) + '</p>'; if (h !== prima) { prima = h; $('#ult', v).innerHTML = h; } }
     function nota(t) { $('#agg', v).textContent = t; } var eta = Copia.quando() ? 'Dati del ' + dataOra(Copia.quando()) : ''; dis();
     if (Rete.giu()) nota('Senza rete. ' + eta); else { nota('Controllo le novità…'); Copia.sincronizza().then(function (ok) { if (!document.body.contains(v)) return; nota(ok ? '' : 'Il cloud non risponde. ' + eta); dis(); }); }
-    $('.corpo', v).onclick = function (e) { var b = e.target.closest('[data-i]'); if (b) conBlocco(b, function () { return tocco(d[b.dataset.i], v); }); };
+    $('.corpo', v).onclick = function (e) { var m = e.target.closest('[data-mv]'); if (m) { v.chiudi(); return movimenti(m.dataset.mv); } var b = e.target.closest('[data-i]'); if (b) conBlocco(b, function () { return tocco(d[b.dataset.i], v); }); };
   }
-  $('#bConti').onclick = function () {
-    elencoVivo('Ultimi conti e ricariche', function () { var q = Rete.conti().map(function (x) { return x.c; }); return q.concat(Copia.ultimi().filter(function (c) { return !Rete.trova(c.id); })); }, function (c, v) {
+  $('#bConti').onclick = function () { movimenti('fiscali'); };
+  /* Movimenti fiscali da una parte, conti non fiscali ancora da fiscalizzare dall'altra */
+  function movimenti(quale) {
+    var n = Rete.nfLista().length, sch = '<div class="sezioni" role="tablist">' + [['fiscali', 'Movimenti fiscali'], ['conti', 'Conti e preconti' + (n ? '<i>' + n + '</i>' : '')], ['fatture', 'Fatture']].map(function (x) { return '<button role="tab" data-mv="' + x[0] + '" aria-selected="' + (x[0] === quale) + '">' + x[1] + '</button>'; }).join('') + '</div>';
+    if (quale === 'fatture') { var f = finestra('Fatture', sch + '<div id="fatL"></div>', [{ t: 'Chiudi' }].concat(window.CassaBridge ? [{ t: 'PEC di questo dispositivo', f: async function () { if (io.ruolo !== 'admin') { avviso('La PEC la imposta un amministratore.', 'errore'); return false; } await Fatture.impostaPec(); return false; } }] : []), 'larga'); $('.sezioni', f).onclick = function (e) { var m = e.target.closest('[data-mv]'); if (m) { f.chiudi(); movimenti(m.dataset.mv); } }; if (Rete.giu()) $('#fatL', f).innerHTML = '<p class="vuoto">Le fatture tornano disponibili con la rete.</p>'; else Fatture.elenco($('#fatL', f)); return; }
+    if (quale === 'conti') return elencoVivo('Conti e preconti', function () { return Rete.nfLista().concat(preconti()); }, function (c, v) { v.chiudi(); if (c.preconto) return Sala.apri(); apriNf(c); }, 'Nessun conto da fiscalizzare.', sch);
+    elencoVivo('Movimenti fiscali', function () { var q = Rete.conti().map(function (x) { return x.c; }); return q.concat(Copia.ultimi().filter(function (c) { return !Rete.trova(c.id); })); }, function (c, v) {
       if (c.ricarica) { v.chiudi(); return apriRicarica(c.id); } var loc = Rete.trova(c.id); mostraConto(loc ? loc.c : c, v, loc);
-    }, 'Ancora nessun conto.');
+    }, 'Ancora nessun movimento.', sch);
   };
   /* Prima quello che c'e' qui, poi la conferma del cloud: se e' cambiato si ridisegna */
   function riguarda(c, w, tab, fn, rifai) {
@@ -441,8 +521,9 @@
   }
   function mostraConto(c, v, loc) { var w = apriConto(JSON.parse(JSON.stringify(c)), v, loc); if (!loc) riguarda(c, w, 'conti', 'staff_conto', function (y) { apriConto(y, v, null); }); }
   function apriConto(c, v, loc) {
-    var s = EscPos.conto(c, imp, true), az = [{ t: 'Chiudi' }, { t: c.fiscale === 'no' ? 'Ristampa' : 'Copia non fiscale', c: '', f: async function () { try { await EscPos.stampa(s.byte, imp); avviso('Copia stampata'); } catch (e) { avviso(e.message, 'errore'); } return false; } }];
+    var s = EscPos.conto(c, imp, true), az = [{ t: 'Chiudi' }, { t: c.fiscale === 'no' ? 'Ristampa' : 'Copia non fiscale', c: '', f: async function () { try { await EscPos.documento(s, imp); avviso('Copia stampata'); } catch (e) { avviso(e.message, 'errore'); } return false; } }];
     if (c.comande_log && c.comande_log.length) az.unshift({ t: 'Registro comande', f: function () { registro('Conto n. ' + c.numero, c.comande_log); return false; } });
+    if (c.fattura) az.push({ t: 'Fattura n. ' + c.fattura.numero, c: '', f: async function () { await Fatture.apri(c.fattura.id, function () { Copia.presto(); }); return false; } }); else if (!loc && c.stato === 'pagato' && puo('incassa', false)) az.push({ t: 'Fai fattura', c: '', f: function () { w.chiudi(); Fatture.daConto(c, function () { Copia.presto(); }); } });
     if (loc) az.unshift({ t: 'Ristampa comande', f: async function () { await stampaComande(w, c, comande(c), true); return false; } });
     else if (puo('annulla', false)) { if (c.stato === 'pagato') az.unshift({ t: 'Annulla conto', c: 'rosso', f: function () { v.chiudi(); setTimeout(function () { annullaConto(c, function () { Copia.presto(); aggiornaCliente(); }); }, 0); } }); else if (annulloDaFare(c)) az.unshift({ t: 'Annullo fiscale', c: 'rosso', f: function () { v.chiudi(); setTimeout(function () { finestraAnnullo(c, Copia.presto); }, 0); } }); }
     var w = finestra('Conto n. ' + c.numero, (loc && loc.errore ? '<p class="prova ko">Il cloud non l’ha accettato: ' + esc(loc.errore) + '. La vendita resta salvata qui e riprovo da solo.</p>' : '') + (c.stato === 'annullato' ? '<p class="prova ko">Annullato' + (c.annullato_motivo ? ': ' + esc(c.annullato_motivo) : '') + (c.annullo_fiscale === 'emesso' ? '. Annullo fiscale emesso' + (c.annullo_rif ? ': ' + esc(c.annullo_rif) : '') : annulloDaFare(c) ? '. L’annullo fiscale NON è ancora stampato' : '') + '.</p>' : '') + '<p id="st" class="prova" hidden></p><div id="stc"></div><pre class="ricevuta">' + esc(s.testo) + '</pre>', az);
@@ -491,7 +572,7 @@
     try { await inSalva; } catch (e) { if (e.code === 'RC001' || e.code === 'RC002') { t.att = null; sporco = false; inSalva = null; e.gestito = true; await ricaricaTavolo(false); } else if (isRete(e) && await Rete.caduta()) { if (tav === t) { inSalva = null; await salvaQui(); } return; } throw e; } finally { inSalva = null; }
   }
   function mettiTavolo(d) {
-    var x = d.dati || {}; if (!tav || tav.id !== d.id) idConto = nuovoId(); sporco = false; clearTimeout(tSalva); pag = []; divisione = null; inviato = false;
+    var x = d.dati || {}; if (!tav || tav.id !== d.id) { idConto = nuovoId(); doc = { cf: '', int: null }; ripreso = null; } sporco = false; clearTimeout(tSalva); pag = []; divisione = null; inviato = false;
     tav = { id: d.id, tavolo_id: d.tavolo_id, nome: d.nome, sala: d.sala, coperti: d.coperti, versione: d.versione, vl: d.vl || 0, aperto_il: d.aperto_il, preconto: !!d.preconto_il, storni: x.storni || [], mano: !!x.mano, turno: x.turno || 1, tu: tav && tav.id === d.id && tav.tu || x.turno || 1, log: x.log || [], collegati: x.collegati || [], nota: x.nota || '', att: null }; romana = x.romana && x.romana.pagate ? { n: x.romana.n, pagate: x.romana.pagate, ora: 1 } : null;
     righe = (x.righe || []).map(function (y) { y.v = y.v || []; y.nota = y.nota || ''; return y; }); sconto = x.sconto || null; cli = x.cli || null; var prima = JSON.stringify(righe) + tav.coperti; if (!romana) { allinea(); sistemaCoperto(); }
     if (JSON.stringify(righe) + tav.coperti !== prima) memorizza(); else salvaStato(); disConto();
@@ -517,6 +598,7 @@
     d[0].nome = t.nome; d[0].sala = t.sala; mettiTavolo(d[0]); avviso('Il tavolo ' + t.nome + ' è cambiato su un altro dispositivo: ho caricato la versione aggiornata.', 'errore');
   }
   async function apriTavolo(t, coperti, noto) {                    // t = riga di "tavoli", noto = il suo conto come lo si vede in sala
+    if (ripreso) throw new Error('Il conto n. ' + ripreso.numero + ' è già finalizzato: fiscalizzalo, oppure premi Lascia prima di aprire un tavolo.');
     var porta = !tav && righe.length ? { righe: righe, cli: cli, sconto: sconto } : null, d = null;
     /* Conto gia' in sala e non in mano ad altri: si apre subito, e intanto si controlla che sia ancora quello */
     if (noto && !porta && !Rete.giu() && noto.versione && !(noto.dispositivo && noto.dispositivo !== DISP && Date.now() - new Date(noto.visto_il) < 90000)) {
@@ -654,6 +736,7 @@
       var att = (d.righe || []).filter(sospesa).length + (d.storni || []).filter(serve).length, prossimo = (d.righe || []).reduce(function (m, r) { var x = r.t || 1; return !r.cop && x > (d.turno || 1) && (!m || x < m) ? x : m; }, 0), vuoto = !(d.righe || []).length, pre = c ? c.preconto_il : tav.preconto;
       if (t) voce('Apri conto', 'Aggiungi o modifica prodotti', 'apri', '#1c7c54', async function () { if (await apriTavolo(t, null, c)) Sala.chiudi(); }, { grande: true });
       voce('Incassa e chiudi', eur(c ? c.totale : totale()), 'incassa', '#0f4c5c', su(async function () { conferma(); }, true), { grande: true, no: vuoto || !puo('incassa', false) });
+      voce('Chiudi come conto', 'Non fiscale, lo fiscalizzi dopo', 'preconto', '#4b5a60', su(contoFinale, true), { no: vuoto || rom || !puo('incassa', false) });
       voce(pre ? 'Ristampa preconto' : 'Preconto', pre ? 'Conto già chiesto' : 'Stampa e segna conto chiesto', 'preconto', '#b57c0e', su(chiediPreconto), { no: vuoto || rom });
       if (pre) voce('Conto non più chiesto', 'Il tavolo torna verde', 'via', '#4b5a60', su(async function () { tav.preconto = false; memorizza(); disTavolo(); }));
       voce('Avanti turno', prossimo ? 'Chiama il turno ' + prossimo : 'Nessun altro turno', 'avanti', '#c2571a', su(avantiTurno), { no: !prossimo || rom });
@@ -694,6 +777,7 @@
     }
     $('.dividi', v).onclick = function (e) { var b = e.target.closest('[data-i]'); if (b) { q[b.dataset.i] += Number(b.dataset.d); dis(); } }; dis();
   }
+  Fatture.avviaPec();
   $('#bOper').onclick = function () { if (!bloccato(true)) blocca(); };
   $('#bSala').onclick = function () { if (bloccato(true)) return; conBlocco(this, async function () { if (tav && !await lasciaTavolo()) return; Sala.apri(); }); };
   /* Quello che serve alla sala e alla modifica del layout */
@@ -790,7 +874,7 @@
   function esitoCarico(c) {
     Copia.metti('ricariche', c); Copia.presto();
     var testo = (Number(c.resto) ? '<div class="resto"><span>Resto da dare</span><b>' + eur(c.resto) + '</b></div>' : '') + '<p>' + esc(c.cliente) + ', badge ' + esc(c.codice) + '<br>Saldo dopo la ricarica <b>' + eur(c.saldo_dopo) + '</b></p>', s = EscPos.ricarica(c, imp), no = c.fiscale === 'no';
-    var w = finestra('Caricati ' + eur(c.importo), testo + '<p id="st" class="prova" hidden></p>' + (no ? '<pre class="ricevuta">' + esc(s.testo) + '</pre>' : ''), [{ t: no ? 'Ristampa' : 'Copia non fiscale', f: async function () { try { await EscPos.stampa(s.byte, imp); avviso('Copia stampata'); } catch (e) { avviso(e.message, 'errore'); } return false; } }, { t: 'Fatto', c: 'verde' }]);
+    var w = finestra('Caricati ' + eur(c.importo), testo + '<p id="st" class="prova" hidden></p>' + (no ? '<pre class="ricevuta">' + esc(s.testo) + '</pre>' : ''), [{ t: no ? 'Ristampa' : 'Copia non fiscale', f: async function () { try { await EscPos.documento(s, imp); avviso('Copia stampata'); } catch (e) { avviso(e.message, 'errore'); } return false; } }, { t: 'Fatto', c: 'verde' }]);
     if (no) return stampa(w, s, 1); if (c.fiscale === 'da_emettere') emetti(w, c).catch(function (e) { c.fiscale_msg = traduci(e); mostraFiscale(w, c); }); else mostraFiscale(w, c);
   }
   function ultimeRicariche() { elencoVivo('Ultime ricariche in contanti', Copia.ricariche, function (c, v) { v.chiudi(); return apriRicarica(c.id); }, 'Ancora nessuna ricarica dalla cassa.'); }

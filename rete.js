@@ -1,7 +1,7 @@
 /* Cassa senza rete: conserva sul dispositivo listino, sala e vendite, e al ritorno della rete riporta tutto nel cloud.
    Le vendite hanno un codice scelto qui: anche se un invio si ripete, nel cloud ne resta una sola. */
 var Rete = (function () {
-  var giu = false, viva = 0, D = { coda: [], tavoli: {}, sospesi: [], cat: null, sala: null, pin: {}, gett: {}, prog: 0, capo: null, num: null, copia: null, stat: null }, db = null, guasto = false, inCorso = null, sonda = null, app = {};
+  var giu = false, viva = 0, D = { coda: [], tavoli: {}, sospesi: [], cat: null, sala: null, pin: {}, gett: {}, prog: 0, capo: null, num: null, copia: null, stat: null, nf: [], nfc: [] }, db = null, guasto = false, inCorso = null, sonda = null, app = {};
   var CHIAVI = Object.keys(D);
   /* ---- memoria del dispositivo: archivio.js */
   var pronta = (async function () {
@@ -29,7 +29,7 @@ var Rete = (function () {
   }
   function stacca() { if (giu) return; giu = true; if (document.hidden) avvisoTablet('Cassa senza Internet', 'Continua a lavorare: le vendite partono da sole quando torna la rete.'); attesaDa = 0; mostra(); (Lan.attiva() && !D.capo ? eleggi() : Promise.resolve()).then(function () { if (giu && app.cambiata) app.cambiata(true); }); }
   function pausa(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
-  setInterval(function () { if (!app.dentro) return; if (giu) torna(); else if (Date.now() - viva > 20000) caduta(); else if (D.coda.length && !inCorso && Date.now() - tentato > (D.coda.some(function (x) { return x.errore; }) ? 60000 : 5000)) inviaCoda(); }, 7000);
+  setInterval(function () { if (!app.dentro) return; if (giu) torna(); else if (Date.now() - viva > 20000) caduta(); else if ((D.coda.length || D.nf.length) && !inCorso && Date.now() - tentato > (D.coda.some(function (x) { return x.errore; }) ? 60000 : 5000)) inviaCoda(); }, 7000);
   setInterval(bada, 4000);
   window.addEventListener('offline', function () { if (app.dentro) caduta(); }); window.addEventListener('online', function () { if (giu) torna(); });
   async function torna() { if (inCorso) return inCorso; if (!await prova()) return false;
@@ -41,10 +41,20 @@ var Rete = (function () {
   async function chiama(fn, par) {
     var r = await Promise.race([sb.rpc(fn, par), pausa(20000).then(function () { return { error: { message: 'timeout' } }; })]); if (r.error) throw r.error; return r.data;
   }
-  function daInviare() { return D.coda.length + D.sospesi.length + Object.keys(D.tavoli).length; }
+  function daInviare() { return D.coda.length + D.nf.length + D.sospesi.length + Object.keys(D.tavoli).length; }
   var tentato = 0;
+  /* Conti non fiscali chiusi senza rete: partono prima delle vendite, che potrebbero fiscalizzarli */
+  async function inviaNf() {
+    var l = D.nf.slice(); for (var i = 0; i < l.length; i++) { var x = l[i]; try { var r = await chiama('conto_nf_salva', { p: Object.assign({}, x, { fuori: true, versione: null }) }), k = D.nf.indexOf(x); if (k >= 0) D.nf.splice(k, 1); await salva('nf'); if (r.stato === 'aperto' && !D.nfc.some(function (y) { return y.id === r.id; })) tieni('nfc', D.nfc.concat(r)); } catch (e) { if (isRete(e) || !e.code) return false; x.errore = traduci(e); } } return true;
+  }
+  function nfLista() {
+    var via = {}, resta = {}; D.coda.forEach(function (x) { if (x.p.nf) { if (x.p.nf_resta) resta[x.p.nf] = x.p.nf_resta; else via[x.p.nf] = 1; } });
+    return D.nf.map(function (x) { return Object.assign({ stato: 'aperto', qui: true }, x); }).concat(D.nfc.filter(function (x) { return !D.nf.some(function (y) { return y.id === x.id; }); })).filter(function (x) { return !via[x.id]; }).map(function (x) { return resta[x.id] ? Object.assign({}, x, resta[x.id], { versione: null }) : x; }).sort(function (a, b) { return new Date(b.creato_il) - new Date(a.creato_il); });
+  }
+  async function nfMetti(x) { if (!x.numero) { D.prog++; await salva('prog'); x.numero = 'SR-' + D.prog; } D.nf = D.nf.filter(function (y) { return y.id !== x.id; }).concat(x); await salva('nf'); mostra(); return x; }
+  function nfTogli(id) { tieni('nfc', D.nfc.filter(function (x) { return x.id !== id; })); }
   async function inviaCoda() {
-    tentato = Date.now(); var l = D.coda.slice();
+    tentato = Date.now(); if (!await inviaNf()) return false; var l = D.coda.slice();
     for (var i = 0; i < l.length; i++) {
       var x = l[i]; if (x.occupato) continue; x.inviando = true;
       try { await chiama('cassa_fuori_rete', { p: x.p }); D.coda.splice(D.coda.indexOf(x), 1); await salva('coda'); }
@@ -78,7 +88,7 @@ var Rete = (function () {
       }
       var era = giu; giu = false; viva = Date.now(); D.capo = null; D.num = null; solo = false; salva('capo').catch(function () { /* si rimette a posto alla prossima */ }); salva('num').catch(function () { /* come sopra */ }); if (D.sala) D.sala.da = null; if (era) avvisoTablet(''); if (era && app.cambiata) app.cambiata(false, aperto);
       var male = D.coda.filter(function (x) { return x.errore; }).length;
-      if (avvisi.length || male) finestra('Rete tornata: da controllare', (n ? '<p>Vendite inviate: <b>' + n + '</b>.</p>' : '') + (male ? '<p class="prova ko">' + male + (male === 1 ? ' vendita non è stata accettata' : ' vendite non sono state accettate') + ' dal cloud. Resta qui: aprila da Ultimi conti per vedere il motivo.</p>' : '') + avvisi.map(function (a) { return '<p class="prova">' + esc(a) + '.</p>'; }).join(''), [{ t: 'Ho capito', c: '' }]);
+      if (avvisi.length || male) finestra('Rete tornata: da controllare', (n ? '<p>Vendite inviate: <b>' + n + '</b>.</p>' : '') + (male ? '<p class="prova ko">' + male + (male === 1 ? ' vendita non è stata accettata' : ' vendite non sono state accettate') + ' dal cloud. Resta qui: aprila da Movimenti per vedere il motivo.</p>' : '') + avvisi.map(function (a) { return '<p class="prova">' + esc(a) + '.</p>'; }).join(''), [{ t: 'Ho capito', c: '' }]);
       else if (era) avviso(n ? 'Rete tornata: ' + (n === 1 ? 'inviata 1 vendita' : 'inviate ' + n + ' vendite') + ' al cloud' : 'Rete tornata');
       return true;
     })().catch(function (e) { console.error(e); return false; }).finally(function () { inCorso = null; mostra(); });
@@ -88,7 +98,7 @@ var Rete = (function () {
     var b = $('#rete'), n = D.coda.length; if (!b) return; b.hidden = !giu && !n; b.className = giu ? '' : 'attesa'; b.textContent = invio ? 'Invio al cloud…' : (giu ? 'Senza rete' + (legato() ? solo ? ', da solo' : ' · con ' + Lan.nome(D.capo) : '') : 'Da inviare') + (n ? ' · ' + n + (n === 1 ? ' vendita' : ' vendite') : '');
   }
   function dettagli() {
-    finestra(giu ? 'La cassa lavora senza rete' : 'Vendite da inviare', '<p>' + (giu ? 'Puoi battere, incassare, stampare scontrini e comande e usare i tavoli. Le vendite restano su questo dispositivo e partono da sole quando torna la rete.' : 'Queste vendite sono salvate qui e il programma continua a inviarle.') + '</p><ul class="elenco"><li><span>Vendite da inviare</span><b>' + D.coda.length + '</b></li><li><span>Tavoli da aggiornare</span><b>' + Object.keys(D.tavoli).length + '</b></li><li><span>Conti sospesi qui</span><b>' + D.sospesi.length + '</b></li></ul>' +
+    finestra(giu ? 'La cassa lavora senza rete' : 'Vendite da inviare', '<p>' + (giu ? 'Puoi battere, incassare, stampare scontrini e comande e usare i tavoli. Le vendite restano su questo dispositivo e partono da sole quando torna la rete.' : 'Queste vendite sono salvate qui e il programma continua a inviarle.') + '</p><ul class="elenco"><li><span>Vendite da inviare</span><b>' + D.coda.length + '</b></li><li><span>Conti da fiscalizzare chiusi qui</span><b>' + D.nf.length + '</b></li><li><span>Tavoli da aggiornare</span><b>' + Object.keys(D.tavoli).length + '</b></li><li><span>Conti sospesi qui</span><b>' + D.sospesi.length + '</b></li></ul>' +
       (giu ? '<p class="prova">Senza rete non si possono usare il saldo delle card, le ricariche e gli annulli. </p><p class="prova' + (legato() && solo ? ' ko' : '') + '">' + (!Lan.attiva() ? 'I tavoli aperti adesso non si vedono sugli altri dispositivi finché non torna la rete.' : D.capo === Lan.mio ? 'Questo dispositivo tiene i tavoli per tutti: lascialo acceso.' : solo ? esc(Lan.nome(D.capo)) + ' non risponde nella rete locale: per ora i tuoi tavoli li vedi solo tu. Mi riallineo da solo.' : 'I tavoli sono condivisi con gli altri tramite <b>' + esc(Lan.nome(D.capo)) + '</b>.') + '</p>' : '') + D.coda.filter(function (x) { return x.errore; }).map(function (x) { return '<p class="prova ko">' + esc(x.c.numero) + ', ' + eur(x.c.totale) + ': ' + esc(x.errore) + '</p>'; }).join(''),
       [{ t: 'Chiudi' }, { t: 'Riprova adesso', c: '', f: async function () { if (giu ? !await torna() : !await inviaCoda()) { avviso('Non ancora: continuo a riprovare da solo.', 'errore'); return false; } } }]);
   }
@@ -101,7 +111,7 @@ var Rete = (function () {
     var righe = [], lordo = 0, sc = cent(par.p_sconto || 0), q = par.p_quota, romana = null, cum = 0, prima = 0, fatto = 0;
     par.p_righe.forEach(function (r) {
       var p = uno(d.prod, r.prodotto_id), k = p && uno(d.cate, p.categoria_id), a = p && uno(d.aliq, p.aliquota_id || k.aliquota_id); if (!p || !a) throw new Error('Un prodotto non è più disponibile: toglilo dal conto');
-      var v = d.vari.filter(function (x) { return r.varianti.indexOf(x.id) >= 0; }).sort(function (x, y) { return x.ordine - y.ordine || (x.nome < y.nome ? -1 : 1); }), z = cent(p.prezzo_libero ? r.prezzo : p.prezzo) + v.reduce(function (t, x) { return t + cent(x.prezzo); }, 0); if (z < 0) throw new Error('Prezzo non valido per ' + p.nome);
+      var v = d.vari.filter(function (x) { return r.varianti.indexOf(x.id) >= 0; }).sort(function (x, y) { return x.ordine - y.ordine || (x.nome < y.nome ? -1 : 1); }), z = cent(p.prezzo_libero ? r.prezzo : r.prezzo_mano !== undefined ? r.prezzo_mano : p.prezzo) + v.reduce(function (t, x) { return t + cent(x.prezzo); }, 0); if (z < 0) throw new Error('Prezzo non valido per ' + p.nome);
       righe.push({ prodotto_id: p.id, nome: p.nome, qta: r.qta, z: z, categoria: k.nome, iva_nome: a.nome, iva: a.percentuale, aliquota_id: a.id, varianti: v.map(function (x) { return x.nome; }).join(', '), nota: r.nota || '' }); lordo += r.qta * z;
     });
     var toti = lordo - sc, tot = toti; function fetta(x) { return Math.round(x * q.a / q.n) - Math.round(x * (q.da - 1) / q.n); }
@@ -125,7 +135,7 @@ var Rete = (function () {
     else righe = c.righe.filter(function (r) { return cent(r.totale) > 0; }).map(function (r) { return { nome: r.nome, qta: r.qta, prezzo: cent(r.prezzo), reparto: uno(aliq, r.aliquota_id).reparto }; });
     pag = c.pagamenti.filter(function (p) { return p.tipo !== 'contanti'; }).concat(c.pagamenti.filter(function (p) { return p.tipo === 'contanti'; })).map(function (p) { var m = uno(metodi, p.id), k = m && m.codice; if (k === null || k === undefined) k = p.tipo === 'contanti' ? (cu ? 0 : 1) : p.tipo === 'non_riscosso' && cu ? -1 : null; if (k === null) manca.push(p.nome); return { nome: p.nome, importo: cent(p.importo), ricevuto: cent(p.ricevuto), codice: k }; });
     if (manca.length) return { errore: 'Manca il codice fiscale del pagamento: ' + manca.join(', ') + '. Impostalo in Impostazioni, Stampante fiscale' };
-    return { azione: 'scontrino', protocollo: imp.fiscale_protocollo, ip: imp.fiscale_ip, porta: imp.fiscale_porta, inizio: imp.fiscale_inizio, fissa: !!imp.fiscale_id, iva_modo: cu ? imp.fiscale_iva_modo : 'reparto', pagamenti: pag, righe: righe, sconto: c.romana ? 0 : cent(c.sconto), totale: cent(c.totale), coda: ['Conto n. ' + x.c.numero] };
+    return { azione: 'scontrino', protocollo: imp.fiscale_protocollo, ip: imp.fiscale_ip, porta: imp.fiscale_porta, inizio: imp.fiscale_inizio, fissa: !!imp.fiscale_id, iva_modo: cu ? imp.fiscale_iva_modo : 'reparto', pagamenti: pag, righe: righe, cf: c.cf || '', sconto: c.romana ? 0 : cent(c.sconto), totale: cent(c.totale), coda: ['Conto n. ' + x.c.numero] };
   }
   async function aggiungi(x, ferma) { x.occupato = !!ferma; if (trova(x.p.id)) return trova(x.p.id); if (!x.c.numero) { D.prog++; await salva('prog'); x.c.numero = 'SR-' + D.prog; } D.coda.push(x); try { await salva('coda'); } catch (e) { D.coda.splice(D.coda.indexOf(x), 1); throw e; } mostra(); return x; }
   function trova(id) { return D.coda.filter(function (x) { return x.p.id === id; })[0]; }
@@ -270,7 +280,7 @@ var Rete = (function () {
     pronta: function () { return pronta; }, giu: function () { return giu; }, prova: prova, caduta: caduta, stacca: stacca, possibile: possibile, viva: function () { viva = Date.now(); }, collega: function (a) { for (var k in a) app[k] = a[k]; mostra(); },
     controlla: async function () { if (!giu && Date.now() - viva > 4000) await caduta(); return !giu; }, torna: torna, dettagli: dettagli, mostra: mostra, daInviare: daInviare,
     tieni: tieni, preso: function (k) { return D[k]; }, calcola: calcola, lavoro: lavoro, aggiungi: aggiungi, trova: trova, attendi: attendi, esito: esito, conti: function () { return D.coda.slice().reverse(); }, segna: function () { return salva('coda'); },
-    leggiNumeri: leggiNumeri, chiedi: chiedi1, salaOra: aggiornaSala, notaTavolo: notaTavolo, togli: async function (x) { var i = D.coda.indexOf(x); if (i >= 0) D.coda.splice(i, 1); await salva('coda'); mostra(); },
+    nfLista: nfLista, nfMetti: nfMetti, nfTogli: nfTogli, leggiNumeri: leggiNumeri, chiedi: chiedi1, salaOra: aggiornaSala, notaTavolo: notaTavolo, togli: async function (x) { var i = D.coda.indexOf(x); if (i >= 0) D.coda.splice(i, 1); await salva('coda'); mostra(); },
     numera: function (rif, f) { return chiedi1('numera', { f: f || '', rif: rif || '', k: nuovoId() }); }, liberaNumero: function (rif, f) { return chiedi1('numera', { f: f || '', rif: rif || '', libera: true, k: nuovoId() }); }, pulisci: function () { if (D.capo || D.num) { D.capo = null; D.num = null; tieni('capo', null); tieni('num', null); } },
     ricordaPin: ricordaPin, entra: entra, conserva: function (id, g) { if (id && g && g !== 'nessuno') { D.gett[id] = g; tieni('gett', D.gett); } }, dimentica: function (id) { delete D.gett[id]; tieni('gett', D.gett); }
   };
