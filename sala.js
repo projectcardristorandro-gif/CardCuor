@@ -4,7 +4,7 @@ var Sala = (function () {
   function S() { return $('#sala'); }
   function aperta() { return S() && !S().hidden; }
   function ci(si) { if (si !== undefined) esiste = si; return esiste; }
-  async function apri() { vista = ''; modifica = false; scelta = null; await mostra(); }
+  async function apri(quale) { if (typeof quale === 'string') { salaId = quale; salvaLocale('renko_sala', quale); } vista = ''; modifica = false; scelta = null; await mostra(); }
   function scegli(titolo, escluso, poi) { modifica = false; scelta = { titolo: titolo, escluso: escluso, poi: poi }; return mostra(); }
   async function mostra() {
     S().hidden = false; S().classList.remove('entra'); void S().offsetWidth; S().classList.add('entra'); var q = !sale.length && Rete.preso('sala'); if (q) { metti(q.sale, q.tavoli, q.conti); disegna(); } else if (!sale.length) S().innerHTML = '<p class="vuoto">Caricamento…</p>';

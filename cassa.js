@@ -145,7 +145,7 @@
     if (tav) { $('#preconto').onclick = function () { conBlocco(this, async function () { await chiediPreconto(); }); }; $('#sconto').onclick = scegliSconto; $('#comanda').onclick = function () { conBlocco(this, inviaComanda); }; $('#spostaT').onclick = spostaTavolo; $('#liberaT').onclick = liberaTavolo; $('#avantiT').onclick = function () { conBlocco(this, avantiTurno); }; $('#logT').onclick = function () { registro('Tavolo ' + nomiTavolo(tav), tav.log); }; $('#altroT').onclick = function () { menuTavolo(null, null); }; return; }
     if (!righe.length) return; if ($('#alTavolo')) $('#alTavolo').onclick = function () { if (!bloccato()) Sala.apri(); };
     $('#preconto').onclick = function () { conBlocco(this, stampaPreconto); }; $('#sconto').onclick = scegliSconto; $('#sospendi').onclick = sospendi;
-    $('#svuota').onclick = async function () { if (bloccato()) return; if (ripreso) { if (await chiedi('Lasciare il conto n. ' + ripreso.numero + '?', 'Resta tra i conti da fiscalizzare, senza le modifiche fatte adesso. Per salvarle premi Conto.', 'Lascia')) nuovo(); return; } if (await chiedi('Svuotare il conto?', 'I prodotti inseriti verranno tolti.', 'Svuota', true)) nuovo(); };
+    $('#svuota').onclick = svuotaConto;
   }
   /* Dopo un pagamento dall'esito incerto il conto non si tocca finche' non e' chiarito */
   function bloccato(anche) { if (inviato || pagando) { avviso('Prima completa la verifica del pagamento.', 'errore'); return true; } if (!anche && romana && romana.pagate) { avviso('Conto alla romana in corso: completa le quote.', 'errore'); return true; } return false; }
@@ -153,14 +153,14 @@
   $('#cat').onclick = function (e) { var b = e.target.closest('[data-c]'); if (b) { catSel = b.dataset.c; disCat(); disProd(); var q = $('#prod'); q.scrollTop = 0; q.classList.remove('entra'); void q.offsetWidth; q.classList.add('entra'); } };
   $('#prod').onclick = function (e) { var b = e.target.closest('[data-p]'); if (b) { b.classList.remove('battuto'); void b.offsetWidth; b.classList.add('battuto'); aggiungi(b.dataset.p); } };
   async function aggiungi(id) {
-    if (bloccato()) return; var p = trova(id), z = Number(p.prezzo), bat = Number(tasto.n) / 100, q = tasto.per || 1, man = false;
+    if (bloccato()) return; var p = trova(id), z = Number(p.prezzo), bat = centesimi(tasto.n) / 100, q = tasto.per || 1, man = false;
     if (p.prezzo_libero || bat) { if (!puo('prezzo')) return; if (bat) { man = !p.prezzo_libero && bat !== z; z = bat; } else { z = await tastierino(p.nome); if (!z) return; } } pulisciTasto();
     var r = righe.filter(function (x) { return x.p === p.id && x.base === z && !!x.man === man && !x.v.length && !x.nota && !x.cop && (!tav || (x.t || 1) === tav.tu); })[0]; if (r) r.qta = Math.min(999, r.qta + q); else { r = { p: p.id, nome: p.nome, base: z, prezzo: z, qta: q, v: [], nota: '' }; if (man) r.man = true; if (tav) r.t = tav.tu; inserisci(r); }
     if (tav && tav.preconto) { tav.preconto = false; avviso('Il preconto va rifatto: hai aggiunto un prodotto.'); }
     ultR = r; evid = righe.indexOf(r); var ei = evid; memorizza(); disConto(); var el = $$('#righe .riga')[ei]; var q = $('#righe'); if (el) { if (el.offsetTop + el.offsetHeight > q.scrollTop + q.clientHeight) q.scrollTop = el.offsetTop + el.offsetHeight - q.clientHeight; else if (el.offsetTop < q.scrollTop) q.scrollTop = el.offsetTop; }
   }
   $('#righe').onclick = function (e) {
-    var b = e.target.closest('button'); if (!b || bloccato()) return; if (b.dataset.r) { ultR = righe[b.dataset.r]; if (Number(tasto.n) || tasto.per) return battiSuRiga(ultR); return modificaRiga(Number(b.dataset.r)); }
+    var b = e.target.closest('button'); if (!b || bloccato()) return; if (b.dataset.r) { ultR = righe[b.dataset.r]; if (centesimi(tasto.n) || tasto.per) return battiSuRiga(ultR); return modificaRiga(Number(b.dataset.r)); }
     var rr = righe[b.dataset.u || b.dataset.m]; ultR = rr; if (b.dataset.m && inCucina(rr, rr.qta - 1) && !puo('togli')) return;
     if (b.dataset.u) rr.qta = Math.min(999, rr.qta + 1); else if (--righe[b.dataset.m].qta < 1) togliRiga(Number(b.dataset.m));
     if (tav && rr.cop) { if (rr.qta < 1) tav.mano = true; else tav.coperti = sommaCoperti(); }
@@ -216,10 +216,19 @@
     function f() { var t = $('#qp', v).value.trim().toLowerCase(), l = prod.filter(function (p) { return !t || p.nome.toLowerCase().indexOf(t) >= 0 || p.barcode === t; }).slice(0, 60); $('#risp', v).innerHTML = l.map(function (p) { return '<button class="scelta" data-p="' + p.id + '"><b>' + esc(p.nome) + '</b><b>' + (p.prezzo_libero ? 'Libero' : eur(p.prezzo)) + '</b></button>'; }).join('') || '<p class="vuoto">Nessun prodotto trovato.</p>'; }
     $('#qp', v).oninput = f; f(); $('#risp', v).onclick = function (e) { var b = e.target.closest('[data-p]'); if (b) { v.chiudi(); aggiungi(b.dataset.p); } };
   };
+  /* Cifre battute su una tastiera. Di solito 150 = 1,50; con l'abilitazione "1 = 1 €" si scrive in euro e i centesimi vanno dopo la virgola */
+  function euroTondi() { return !!(imp.opzioni && imp.opzioni.uno_uno); }
+  function CIFRE() { return ['1', '2', '3', '4', '5', '6', '7', '8', '9', euroTondi() ? ',' : '00', '0', '⌫']; }
+  function batti(s, k) {
+    if (k === '⌫') return s.slice(0, -1); if (!euroTondi()) return (s + k).length <= 7 ? String(Number(s + k) || '') : s;
+    if (k === ',') return s.indexOf(',') < 0 ? (s || '0') + ',' : s; var p = (s + k).split(','); if (p[1] === undefined) return p[0].length > 5 ? s : String(Number(p[0]) || ''); return p[0] + ',' + p[1].slice(0, 2);
+  }
+  function centesimi(s) { return euroTondi() ? Math.round(Number(s.replace(',', '.') || 0) * 100) : Number(s) || 0; }
+  function scritto(s) { return euroTondi() && s.indexOf(',') >= 0 ? s : num(centesimi(s) / 100); }
   function tastierino(nome) {
     return new Promise(function (ris) {
-      var c = 0, esito = 0, v = finestra(nome, '<div class="visore">0,00 €</div><div class="tasti">' + ['1', '2', '3', '4', '5', '6', '7', '8', '9', '00', '0', '⌫'].map(function (k) { return '<button type="button">' + k + '</button>'; }).join('') + '</div>', [{ t: 'Annulla' }, { t: 'Aggiungi', c: '', f: function () { if (!c) return false; esito = c / 100; } }]);
-      $('.tasti', v).onclick = function (e) { var k = e.target.textContent; if (e.target.tagName !== 'BUTTON') return; c = k === '⌫' ? Math.floor(c / 10) : Math.min(999900, Number(String(c) + k)); $('.visore', v).textContent = eur(c / 100); };
+      var c = 0, bs = '', esito = 0, v = finestra(nome, '<div class="visore">0,00 €</div><div class="tasti">' + CIFRE().map(function (k) { return '<button type="button">' + k + '</button>'; }).join('') + '</div>', [{ t: 'Annulla' }, { t: 'Aggiungi', c: '', f: function () { if (!c) return false; esito = c / 100; } }]);
+      $('.tasti', v).onclick = function (e) { var k = e.target.textContent; if (e.target.tagName !== 'BUTTON') return; bs = batti(bs, k); c = Math.min(999900, centesimi(bs)); $('.visore', v).textContent = scritto(bs) + ' €'; };
       v.allaChiusura = function () { ris(esito); };
     });
   }
@@ -271,33 +280,70 @@
   /* ---- tastiera in vendita: importo o quantita', poi un prodotto, una riga del conto o un pagamento */
   function disTast() {
     var d = $('#tast'); if (!d) return; var chiusa = leggiLocale('renko_tastiera') || (window.innerWidth <= 640 || window.innerHeight < 620 ? 'chiusa' : 'aperta'); d.classList.toggle('chiusa', chiusa === 'chiusa');
-    d.innerHTML = '<div class="tkN"><div class="tkV"><span id="tkP"></span><b id="tkI"></b></div><div class="tkT">' + ['7', '8', '9', '×', '4', '5', '6', '%−', '1', '2', '3', '⌫', '0', '00', 'Prezzo', 'C'].map(function (k) { return '<button type="button" class="' + (/^\d+$/.test(k) ? 'tkC' : k === 'Prezzo' ? 'tkZ' : 'tkR') + '" data-k="' + k + '"' + ({ '⌫': ' aria-label="Cancella l’ultima cifra"', '×': ' aria-label="Quantità"', '%−': ' aria-label="Sconto in percentuale"', C: ' aria-label="Azzera"' }[k] || '') + '>' + k + '</button>'; }).join('') + '</div></div>' +
-      '<div class="tkD">' + (metodiMiei().some(function (m) { return m.tipo === 'contanti'; }) ? '<div class="tkB"><span>Contanti ricevuti</span>' + [5, 10, 20, 50, 100].map(function (x) { return '<button type="button" data-bn="' + x + '">' + x + ' €</button>'; }).join('') + '</div>' : '') + '<div class="tkM">' + metodiMiei().map(function (m) { return '<button type="button" data-pg="' + m.id + '" style="background:' + esc(m.colore) + ';color:' + testoSu(m.colore) + '">' + esc(m.nome) + '</button>'; }).join('') + '</div><div class="tkO"><button type="button" data-d="conto">Conto<small>non fiscale</small></button><button type="button" data-d="cf">C.F. / P.IVA<small>parlante</small></button><button type="button" data-d="fattura">Fattura<small>cerca P.IVA</small></button><button type="button" data-d="tast">' + (chiusa === 'chiusa' ? 'Tastiera' : 'Nascondi') + '<small>numeri</small></button></div></div>'; mostraTasto(); accendi();
+    d.innerHTML = '<div class="tkN"><div class="tkV"><span id="tkP"></span><b id="tkI"></b></div><div class="tkT">' + ['7', '8', '9', '×', '4', '5', '6', '%−', '1', '2', '3', '⌫', '0', euroTondi() ? ',' : '00', 'Prezzo', 'C'].map(function (k) { return '<button type="button" class="' + (/^[\d,]+$/.test(k) ? 'tkC' : k === 'Prezzo' ? 'tkZ' : 'tkR') + '" data-k="' + k + '"' + ({ '⌫': ' aria-label="Cancella l’ultima cifra"', '×': ' aria-label="Quantità"', '%−': ' aria-label="Sconto in percentuale"', C: ' aria-label="Azzera"' }[k] || '') + '>' + k + '</button>'; }).join('') + '</div></div>' +
+      '<div class="tkD"><div class="tkF" id="tkF"></div><div class="tkM">' + metodiMiei().map(function (m) { return '<button type="button" data-pg="' + m.id + '" style="background:' + esc(m.colore) + ';color:' + testoSu(m.colore) + '">' + esc(m.nome) + '</button>'; }).join('') + '</div><div class="tkO"><button type="button" data-d="conto">Conto<small>non fiscale</small></button><button type="button" data-d="cf">C.F. / P.IVA<small>parlante</small></button><button type="button" data-d="fattura">Fattura<small>cerca P.IVA</small></button><button type="button" data-d="tast">' + (chiusa === 'chiusa' ? 'Tastiera' : 'Nascondi') + '<small>numeri</small></button></div></div>'; d.classList.toggle('soloF', !!zona().senza_pag); disZona(null); mostraTasto(); accendi();
   }
-  function mostraTasto() { if (!$('#tkI')) return; $('#tkP').textContent = tasto.per ? tasto.per + ' ×' : 'Importo'; $('#tkI').textContent = num(Number(tasto.n) / 100); $('#tkI').className = Number(tasto.n) ? 'su' : ''; }
+  function mostraTasto() { if (!$('#tkI')) return; $('#tkP').textContent = tasto.per ? tasto.per + ' ×' : 'Importo'; $('#tkI').textContent = scritto(tasto.n); $('#tkI').className = tasto.n ? 'su' : ''; }
   function pulisciTasto() { tasto = { n: '', per: 0 }; mostraTasto(); }
-  function accendi() { $$('#tast [data-pg], #tast [data-bn], #tast [data-d=conto]').forEach(function (b) { b.disabled = inviato || pagando || !(totale() > 0); }); }
+  function accendi() {
+    if ($('#app').classList.contains('modificaLayout')) return; $$('#tast [data-pg], #tast [data-d=conto]').forEach(function (b) { b.disabled = inviato || pagando || !(totale() > 0); });
+    $$('#tkF [data-z]').forEach(function (b) { var x = zona().v[b.dataset.z], s = x.t === 'pag' || x.t === 'cont' ? 'tot' : x.t === 'fun' ? FUNZIONI[x.id][1] : ''; b.disabled = s === 'tot' ? inviato || pagando || !(totale() > 0) : s === 'righe' ? !righe.length : s === 'tav' ? !tav : s === 'banco' ? !righe.length || !!tav : false; });
+  }
+  /* ---- zona sopra i pagamenti: caselle che ognuno riempie da Modifica layout con pagamenti, funzioni e sale */
+  function voceMenu(n) { return function () { lancia(VOCI.filter(function (x) { return x && x[0] === n; })[0]); }; }
+  function clicca(id) { return function () { $(id).click(); }; }
+  var FUNZIONI = {
+    preconto: ['Preconto', 'righe', function () { return tav ? chiediPreconto() : stampaPreconto(); }], sconto: ['Sconto', 'righe', function () { scegliSconto(); }], togli: ['Togli riga', 'righe', function () { togliScelta(); }], dividi: ['Dividi conto', 'righe', function () { dividi(); }], romana: ['Alla romana', 'righe', function () { allaRomana(); }],
+    sospendi: ['Sospendi', 'banco', function () { sospendi(); }], svuota: ['Svuota conto', 'banco', function () { return svuotaConto(); }], conto: ['Conto non fiscale', 'tot', function () { return contoFinale(); }], cf: ['C.F. / P.IVA', '', function () { chiediCf(); }], fattura: ['Fattura', '', function () { chiediFattura(); }],
+    comanda: ['Invia comanda', 'tav', function () { return daInviare().length ? inviaComanda() : avviso('Non c’è niente da inviare.', 'errore'); }], avanti: ['Avanti turno', 'tav', function () { return avantiTurno(); }], comande: ['Registro comande', 'tav', function () { registro('Tavolo ' + nomiTavolo(tav), tav.log); }], sposta: ['Sposta tavolo', 'tav', function () { return spostaTavolo(); }], collega: ['Collega tavolo', 'tav', function () { return collegaTavolo(); }], libera: ['Libera tavolo', 'tav', function () { return liberaTavolo(); }],
+    sospesi: ['Conti sospesi', '', clicca('#bSosp')], movimenti: ['Movimenti fiscali', '', function () { movimenti('fiscali'); }], conti: ['Conti da fiscalizzare', '', function () { movimenti('conti'); }], fatture: ['Elenco fatture', '', function () { movimenti('fatture'); }], cerca: ['Cerca prodotto', '', clicca('#bCerca')], cliente: ['Cerca cliente', '', function () { cercaCliente(); }], qr: ['Leggi QR', '', function () { leggiQr(); }],
+    ricarica: ['Carica credito', '', voceMenu('Carica credito')], saldo: ['Saldo cliente', '', voceMenu('Saldo cliente')], statistiche: ['Statistiche e chiusura', '', voceMenu('Statistiche e chiusura')], aggiorna: ['Aggiorna prodotti', '', voceMenu('Aggiorna prodotti')], sblocca: ['Sblocca fiscale', '', voceMenu('Sblocca fiscale')], operatore: ['Cambia operatore', '', function () { if (!io.operatore) return avviso('Non ci sono operatori: si creano in Admin, Impostazioni.', 'errore'); if (!bloccato(true)) blocca(); }]
+  };
+  var TAGLI_CONT = [5, 10, 20, 50, 100];
+  function zona() { var z = layout.zona; return z && z.v ? z : { col: 7, rig: 3, v: TAGLI_CONT.map(function (x, i) { return { p: i, t: 'cont', id: x }; }) }; }
+  function saleTutte() { return (Rete.preso('sala') || { sale: [] }).sale; }
+  /* Nome e colore di un tasto; null se quello che apriva non c'e' piu' */
+  function datiZona(x) {
+    var m; if (x.t === 'pag') { m = metodiMiei().filter(function (y) { return y.id === x.id; })[0]; return m ? { nome: m.nome, colore: m.colore } : null; } if (x.t === 'cont') return metodiMiei().some(function (y) { return y.tipo === 'contanti'; }) ? { nome: x.id + ' €', colore: '#d9efe4' } : null;
+    if (x.t === 'sala') { m = saleTutte().filter(function (y) { return y.id === x.id; })[0]; return m ? { nome: m.nome, colore: '#1c7c54' } : null; } return FUNZIONI[x.id] ? { nome: FUNZIONI[x.id][0], colore: '#4b5a60' } : null;
+  }
+  /* scelto = posizione scelta mentre si modifica; null = in vendita */
+  function disZona(scelto) {
+    var f = $('#tkF'), z = zona(), mod = scelto !== null, h = '', stretta = !mod && f.clientWidth && f.clientWidth / z.col < 72; if (!f) return; f.className = 'tkF' + (stretta ? ' stretta' : '') + (mod ? ' inMod' : ''); f.style.gridTemplateColumns = stretta ? '' : 'repeat(' + z.col + ',minmax(0,1fr))'; f.style.gridTemplateRows = stretta ? '' : 'repeat(' + z.rig + ',minmax(0,1fr))';
+    var l = z.v.map(function (x, i) { return { x: x, i: i }; }).sort(function (a, b) { return a.x.p - b.x.p; }), pieni = {};
+    l.forEach(function (y) { var x = y.x, d = datiZona(x), k; pieni[x.p] = 1; if (!d && !mod) return; k = x.colore || (d ? d.colore : '#8a9a9f'); h += '<button type="button" ' + (mod ? 'data-zp="' + x.p + '"' : 'data-z="' + y.i + '"') + (mod && scelto === x.p ? ' class="scelto"' : '') + ' style="' + (stretta ? '' : 'grid-column:' + (x.p % z.col + 1) + ';grid-row:' + (Math.floor(x.p / z.col) + 1) + ';') + 'background-color:' + esc(k) + ';color:' + esc(x.testo_colore || testoSu(k)) + ';--bordo:' + scurisci(k, 0.3) + (x.testo_dim ? ';font-size:' + Number(x.testo_dim) + 'px' : '') + '"><span>' + esc(x.scritta || (d ? d.nome : 'Non più disponibile')) + '</span></button>'; });
+    if (mod) for (var p = 0; p < z.col * z.rig; p++) if (!pieni[p]) h += '<button type="button" class="libera" data-zv="' + p + '" aria-label="Casella vuota: aggiungi un tasto" style="grid-column:' + (p % z.col + 1) + ';grid-row:' + (Math.floor(p / z.col) + 1) + '">+</button>'; f.innerHTML = h;
+  }
+  async function usaZona(x) {
+    if (x.t === 'pag') return pagaDiretto(metodiMiei().filter(function (m) { return m.id === x.id; })[0]); if (x.t === 'cont') return pagaDiretto(metodiMiei().filter(function (m) { return m.tipo === 'contanti'; })[0], Number(x.id) * 100);
+    if (x.t === 'sala') { if (bloccato(true)) return; if (tav && !await lasciaTavolo()) return; return Sala.apri(x.id); } return FUNZIONI[x.id][2]();
+  }
+  function togliScelta() {
+    if (bloccato()) return; var i = righe.indexOf(ultR); if (i < 0) return avviso('Tocca prima la riga da togliere: i tasti − e + la scelgono senza aprirla.', 'errore'); if (inCucina(ultR, 0) && !puo('togli')) return;
+    if (ultR.cop && tav) tav.mano = true; togliRiga(i); ultR = righe[Math.min(i, righe.length - 1)] || null; if (!righe.length) sconto = null; memorizza(); disConto();
+  }
+  async function svuotaConto() { if (bloccato()) return; if (ripreso) { if (await chiedi('Lasciare il conto n. ' + ripreso.numero + '?', 'Resta tra i conti da fiscalizzare, senza le modifiche fatte adesso. Per salvarle premi Conto.', 'Lascia')) nuovo(); return; } if (await chiedi('Svuotare il conto?', 'I prodotti inseriti verranno tolti.', 'Svuota', true)) nuovo(); }
   $('#tast').onclick = function (e) {
     var b = e.target.closest('button'), k; if (!b || b.disabled) return; if (b.dataset.pg) return conBlocco(b, function () { return pagaDiretto(metodi.filter(function (m) { return m.id === b.dataset.pg; })[0]); });
-    if (b.dataset.bn) return conBlocco(b, function () { tasto = { n: String(Number(b.dataset.bn) * 100), per: 0 }; return pagaDiretto(metodiMiei().filter(function (m) { return m.tipo === 'contanti'; })[0]); });
+    if (b.dataset.z) return conBlocco(b, function () { return usaZona(zona().v[b.dataset.z]); }).then(accendi);
     if (b.dataset.d) { k = b.dataset.d; if (k === 'tast') { salvaLocale('renko_tastiera', $('#tast').classList.contains('chiusa') ? 'aperta' : 'chiusa'); disTast(); disCat(); disProd(); } else if (k === 'conto') conBlocco(b, contoFinale); else if (k === 'cf') chiediCf(); else chiediFattura(); return; }
-    k = b.dataset.k; if (k === 'C') return pulisciTasto(); if (k === '⌫') { if (tasto.n) tasto.n = tasto.n.slice(0, -1); else tasto.per = 0; }
-    else if (k === '×') { var q = Number(tasto.n); if (!(q >= 1 && q <= 999)) return avviso('Scrivi prima la quantità, per esempio 3 e poi ×.', 'errore'); tasto.per = q; tasto.n = ''; }
-    else if (k === '%−') { var pc = Number(tasto.n); if (!pc) return scegliSconto(); if (bloccato() || !puo('sconto')) return; if (!righe.length) return avviso('Prima metti un prodotto nel conto.', 'errore'); if (!(pc < 100)) return avviso('Per lo sconto scrivi una percentuale da 1 a 99, per esempio 10 e poi %−.', 'errore'); sconto = { tipo: 'perc', v: pc }; pulisciTasto(); memorizza(); disConto(); return avviso('Sconto del ' + pc + '% sul conto'); }
-    else if (k === 'Prezzo') { if (!Number(tasto.n)) return avviso('Scrivi l’importo, poi premi Prezzo oppure tocca il prodotto.', 'errore'); if (!ultR) return avviso('Tocca la riga del conto da cambiare.', 'errore'); return battiSuRiga(ultR); }
-    else if ((tasto.n + k).length <= 7) tasto.n = String(Number(tasto.n + k) || ''); mostraTasto();
+    k = b.dataset.k; if (k === 'C') return pulisciTasto(); if (k === '⌫') { if (tasto.n) tasto.n = batti(tasto.n, k); else tasto.per = 0; }
+    else if (k === '×') { var q = Number(tasto.n); if (!(q >= 1 && q <= 999 && q % 1 === 0)) return avviso('Scrivi prima la quantità, per esempio 3 e poi ×.', 'errore'); tasto.per = q; tasto.n = ''; }
+    else if (k === '%−') { var pc = Number(tasto.n.replace(',', '.')); if (!pc) return scegliSconto(); if (bloccato() || !puo('sconto')) return; if (!righe.length) return avviso('Prima metti un prodotto nel conto.', 'errore'); if (!(pc < 100)) return avviso('Per lo sconto scrivi una percentuale da 1 a 99, per esempio 10 e poi %−.', 'errore'); sconto = { tipo: 'perc', v: pc }; pulisciTasto(); memorizza(); disConto(); return avviso('Sconto del ' + pc + '% sul conto'); }
+    else if (k === 'Prezzo') { if (!centesimi(tasto.n)) return avviso('Scrivi l’importo, poi premi Prezzo oppure tocca il prodotto.', 'errore'); if (!ultR) return avviso('Tocca la riga del conto da cambiare.', 'errore'); return battiSuRiga(ultR); }
+    else tasto.n = batti(tasto.n, k); mostraTasto();
   };
   function senzaVarianti(z, v) { return Math.round((z - v.reduce(function (t, id) { return t + Number(variante(id).prezzo); }, 0)) * 100) / 100; }
   /* Numero battuto e poi toccata una riga: ne cambia quantita' e prezzo */
   function battiSuRiga(r) {
-    if (bloccato()) return; var z = Number(tasto.n) / 100, q = tasto.per; if (z) { if (!puo('prezzo')) return; var ba = senzaVarianti(z, r.v), p = trova(r.p); if (ba < 0) return avviso('Il prezzo è più basso delle sue varianti.', 'errore'); r.base = ba; if (!p.prezzo_libero && ba !== Number(p.prezzo)) r.man = true; else delete r.man; prezza(r); }
+    if (bloccato()) return; var z = centesimi(tasto.n) / 100, q = tasto.per; if (z) { if (!puo('prezzo')) return; var ba = senzaVarianti(z, r.v), p = trova(r.p); if (ba < 0) return avviso('Il prezzo è più basso delle sue varianti.', 'errore'); r.base = ba; if (!p.prezzo_libero && ba !== Number(p.prezzo)) r.man = true; else delete r.man; prezza(r); }
     if (q) { if (inCucina(r, q) && !puo('togli')) return; r.qta = q; if (tav && r.cop) tav.coperti = sommaCoperti(); } pulisciTasto(); if (tav && tav.preconto) { tav.preconto = false; avviso('Il preconto va rifatto: il conto è cambiato.'); } evid = righe.indexOf(r); memorizza(); disConto();
   }
   /* Tasto di pagamento toccato in vendita: incassa tutto ed emette subito. Con un importo battuto: contanti ricevuti (resto) o pagamento in parte */
-  async function pagaDiretto(m) {
-    if (inviato || pagando || !righe.length || !puo('incassa')) return; if ((m.tipo === 'card' || m.chiede_cliente) && !cli) return cercaCliente(function () { conBlocco(null, function () { return pagaDiretto(m); }); });
+  async function pagaDiretto(m, dati) {
+    if (inviato || pagando || !righe.length || !puo('incassa')) return; if ((m.tipo === 'card' || m.chiede_cliente) && !cli) return cercaCliente(function () { conBlocco(null, function () { return pagaDiretto(m, dati); }); });
     if (m.tipo === 'card' && Rete.giu()) return avviso('Senza rete non si può usare la card: il saldo sta nel cloud. Scegli un altro pagamento.', 'errore'); if (tav) { var t = tav; await salvaTavolo(); if (tav !== t) return; }
-    var T = romana ? centQuote() : cent(totale()), x = Number(tasto.n); pulisciTasto(); pag = []; if (x && x < T || m.tipo === 'card' && cent(cli.saldo) < T) return finestraPagamento({ m: m, x: x }); if (x > T && m.tipo !== 'contanti') avviso('Importo ridotto a quello da pagare: il resto si dà solo sui contanti.');
+    var T = romana ? centQuote() : cent(totale()), x = dati || centesimi(tasto.n); pulisciTasto(); pag = []; if (x && x < T || m.tipo === 'card' && cent(cli.saldo) < T) return finestraPagamento({ m: m, x: x }); if (x > T && m.tipo !== 'contanti') avviso('Importo ridotto a quello da pagare: il resto si dà solo sui contanti.');
     pag = [{ id: m.id, importo: T, ricevuto: m.tipo === 'contanti' && x > T ? x : T }]; try { await paga(); } finally { if (!inviato && !pagando) pag = []; }
   }
   /* ---- scontrino parlante e fattura: si scelgono prima di pagare */
@@ -343,9 +389,9 @@
   function centQuote() { var T = cent(totale()), p = romana.pagate; return Math.round(T * (p + romana.ora) / romana.n) - Math.round(T * p / romana.n); }
   function nomeQuote() { var a = romana.pagate + 1, z = romana.pagate + romana.ora; return (a === z ? 'Quota ' + a : 'Quote ' + a + '-' + z) + ' di ' + romana.n; }
   function finestraPagamento(avvio) {
-    var T = romana ? centQuote() : cent(totale()), dig = 0, metodi = metodiMiei(), quotaDi = romana || divisione ? 0 : unico || (tav && tav.coperti) || 0, cash = metodi.filter(function (m) { return m.tipo === 'contanti'; })[0];
+    var T = romana ? centQuote() : cent(totale()), dig = 0, bs = '', metodi = metodiMiei(), quotaDi = romana || divisione ? 0 : unico || (tav && tav.coperti) || 0, cash = metodi.filter(function (m) { return m.tipo === 'contanti'; })[0];
     if (!metodi.length) return avviso('Nessun pagamento attivo: creali in Archivi → Pagamenti.', 'errore');
-    var v = finestra(romana ? 'Pagamento, ' + nomeQuote().toLowerCase() : 'Pagamento', '<div class="pagG"><div id="pRie"></div><div><div class="visore" id="pVis"></div><div class="tasti" id="pTas">' + ['1', '2', '3', '4', '5', '6', '7', '8', '9', '00', '0', '⌫'].map(function (k) { return '<button type="button">' + k + '</button>'; }).join('') + '</div>' + (cash ? '<div class="banconote" id="pBan">' + [5, 10, 20, 50, 100].map(function (x) { return '<button type="button" data-b="' + x + '">' + x + ' €</button>'; }).join('') + '</div>' : '') + '</div><div class="metodi" id="pMet">' + metodi.map(function (m) { return '<button type="button" data-m="' + m.id + '" style="background:' + esc(m.colore) + ';color:' + testoSu(m.colore) + '">' + esc(m.nome) + '</button>'; }).join('') + '</div></div>',
+    var v = finestra(romana ? 'Pagamento, ' + nomeQuote().toLowerCase() : 'Pagamento', '<div class="pagG"><div id="pRie"></div><div><div class="visore" id="pVis"></div><div class="tasti" id="pTas">' + CIFRE().map(function (k) { return '<button type="button">' + k + '</button>'; }).join('') + '</div>' + (cash ? '<div class="banconote" id="pBan">' + [5, 10, 20, 50, 100].map(function (x) { return '<button type="button" data-b="' + x + '">' + x + ' €</button>'; }).join('') + '</div>' : '') + '</div><div class="metodi" id="pMet">' + metodi.map(function (m) { return '<button type="button" data-m="' + m.id + '" style="background:' + esc(m.colore) + ';color:' + testoSu(m.colore) + '">' + esc(m.nome) + '</button>'; }).join('') + '</div></div>',
       [{ t: 'Indietro' }, { t: doc.int ? 'Emetti fattura' : fiscaleSi() ? 'Emetti scontrino' : 'Conferma e stampa', c: 'verde grande', f: paga }], 'pagamento');
     aggiornaPag = dis; v.allaChiusura = function () { aggiornaPag = null; if (inviato) return; pag = []; unico = 0; if (divisione) { righe = divisione.tutte; divisione = null; salvaStato(); disConto(); } };
     function messo() { return pag.reduce(function (t, p) { return t + p.importo; }, 0); }
@@ -355,7 +401,7 @@
       $('#pRie', v).innerHTML = '<div class="tot"><span>Totale</span><b>' + eur(T / 100) + '</b></div>' + (cli ? '<p class="nota">' + esc(cli.nome + ' ' + cli.cognome) + ' · saldo card ' + eur(cli.saldo) + '</p>' : '') +
         pag.map(function (p, i) { return '<div class="voceP"><span>' + esc(trovaM(p.id).nome) + '</span><b>' + eur(p.ricevuto / 100) + '</b><button type="button" data-t="' + i + '" aria-label="Togli ' + esc(trovaM(p.id).nome) + '">×</button></div>'; }).join('') +
         (resta > 0 ? '<div class="tot resta"><span>Da pagare</span><b>' + eur(resta / 100) + '</b></div>' + (quotaDi > 1 ? '<button type="button" class="btn piccolo chiaro quota" data-q="' + Math.min(resta, Math.ceil(T / quotaDi)) + '">Una quota di ' + quotaDi + ': ' + eur(Math.min(resta, Math.ceil(T / quotaDi)) / 100) + '</button>' : '') + '<p class="nota">Tocca il pagamento per saldare tutto, oppure scrivi prima un importo.</p>' : '<div class="tot bene"><span>' + (resto ? 'Resto' : 'Pagato') + '</span><b>' + (resto ? eur(resto / 100) : '✓') + '</b></div>');
-      $('#pVis', v).textContent = eur((dig || Math.max(resta, 0)) / 100); $('#pVis', v).classList.toggle('grigio', !dig);
+      if (!dig && !/,$/.test(bs)) bs = ''; $('#pVis', v).textContent = bs ? scritto(bs) + ' €' : eur((dig || Math.max(resta, 0)) / 100); $('#pVis', v).classList.toggle('grigio', !dig);
       var ok = $$('.azioni .btn', v)[1]; ok.disabled = resta !== 0; $$('#pMet button, #pBan button', v).forEach(function (b) { b.disabled = resta <= 0; });
     }
     function metti(m, scritto) {
@@ -365,13 +411,13 @@
       var x = scritto || dig || resta, p = { id: m.id, importo: Math.min(x, resta), ricevuto: 0 };
       if (m.tipo === 'card') { var disp = cent(cli.saldo) - pag.reduce(function (t, y) { return t + (trovaM(y.id).tipo === 'card' ? y.importo : 0); }, 0); if (disp <= 0) { avviso('Il saldo della card è finito.', 'errore'); return; } if (disp < p.importo) { p.importo = disp; avviso('Saldo card insufficiente: usati ' + eur(disp / 100) + ', scegli come pagare il resto.', 'errore'); } }
       else if (m.tipo !== 'contanti' && x > resta) avviso('Importo ridotto a quello da pagare: il resto si dà solo sui contanti.');
-      p.ricevuto = m.tipo === 'contanti' ? x : p.importo; dig = 0;
+      p.ricevuto = m.tipo === 'contanti' ? x : p.importo; dig = 0; bs = '';
       var u = pag.filter(function (y) { return y.id === m.id; })[0]; if (u) { u.importo += p.importo; u.ricevuto += p.ricevuto; } else pag.push(p); dis();
     }
     v.onclick = function (e) {
       var b = e.target.closest('button'); if (!b || b.disabled) return;
-      if (b.dataset.m) metti(trovaM(b.dataset.m)); else if (b.dataset.b) metti(cash, Number(b.dataset.b) * 100); else if (b.dataset.t) { pag.splice(b.dataset.t, 1); dis(); } else if (b.dataset.q) { dig = Number(b.dataset.q); dis(); }
-      else if (b.parentNode.id === 'pTas') { var k = b.textContent; dig = k === '⌫' ? Math.floor(dig / 10) : Math.min(9999900, Number(String(dig) + k)); dis(); }
+      if (b.dataset.m) metti(trovaM(b.dataset.m)); else if (b.dataset.b) metti(cash, Number(b.dataset.b) * 100); else if (b.dataset.t) { pag.splice(b.dataset.t, 1); dis(); } else if (b.dataset.q) { dig = Number(b.dataset.q); bs = ''; dis(); }
+      else if (b.parentNode.id === 'pTas') { bs = batti(bs, b.textContent); dig = Math.min(9999900, centesimi(bs)); dis(); }
     };
     dis(); if (avvio) metti(avvio.m, avvio.x);
   }
@@ -784,7 +830,7 @@
   $('#bSala').onclick = function () { if (bloccato(true)) return; conBlocco(this, async function () { if (tav && !await lasciaTavolo()) return; Sala.apri(); }); };
   /* Quello che serve alla sala e alla modifica del layout */
   window.Cassa = { menuTavolo: menuTavolo, nomeDi: nomeDi, apriTavolo: apriTavolo, chiediCoperti: chiediCoperti, daQuanto: daQuanto, sospesa: sospesa, puo: puo, contoAperto: function () { return !tav && righe.length ? righe.length : 0; }, disp: DISP, imp: function () { return imp; }, prodotti: function () { return prod; }, categorie: function () { return cate; }, ricarica: async function () { await catalogo(); disegna(); },
-    tastoCat: tastoCat, tastoProd: tastoProd, griglie: griglie, layout: function (l) { if (l) { layout = l; applicaLayout(); } return layout; }, categoria: function (id) { if (id) catSel = id; return catSel; }, disegna: disegna };
+    tastoCat: tastoCat, tastoProd: tastoProd, griglie: griglie, layout: function (l) { if (l) { layout = l; applicaLayout(); } return layout; }, zona: zona, disZona: disZona, datiZona: datiZona, disTast: disTast, scelteZona: function (t) { return t === 'pag' ? metodi.filter(function (m) { return m.attivo; }).map(function (m) { return { t: 'pag', id: m.id }; }).concat(TAGLI_CONT.map(function (x) { return { t: 'cont', id: x }; })) : t === 'sala' ? saleTutte().map(function (x) { return { t: 'sala', id: x.id }; }) : Object.keys(FUNZIONI).map(function (k) { return { t: 'fun', id: k }; }); }, categoria: function (id) { if (id) catSel = id; return catSel; }, disegna: disegna };
 
   /* ---- menu a tendina */
   var VOCI = [
@@ -821,7 +867,8 @@
     $('button', m).focus();
   }
   $('#bMenu').onclick = function (e) { e.stopPropagation(); menu($('#menu').hidden); };
-  $('#menu').onclick = function (e) { e.stopPropagation(); var b = e.target.closest('[data-n]'); if (!b) return; var x = VOCI[b.dataset.n]; menu(false); if (x[3] && ['app', 'modo', 'oper', 'permessi'].indexOf(x[3]) < 0 && !puo(x[3])) return; if (Rete.giu() && CON_RETE.indexOf(x[0]) >= 0) return avviso('“' + x[0] + '” torna disponibile con la rete.', 'errore'); x[2](); };
+  $('#menu').onclick = function (e) { e.stopPropagation(); var b = e.target.closest('[data-n]'); if (!b) return; menu(false); lancia(VOCI[b.dataset.n]); };
+  function lancia(x) { if (x[3] && ['app', 'modo', 'oper', 'permessi'].indexOf(x[3]) < 0 && !puo(x[3])) return; if (Rete.giu() && CON_RETE.indexOf(x[0]) >= 0) return avviso('“' + x[0] + '” torna disponibile con la rete.', 'errore'); return x[2](); }
   document.addEventListener('click', function () { if (!$('#menu').hidden) menu(false); });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !$('#menu').hidden) { menu(false); $('#bMenu').focus(); } });
   function permessiTablet() {
@@ -843,8 +890,8 @@
   }
   async function carica(c) {
     if (!puo('ricarica')) return; if (Rete.giu()) return avviso('Senza rete non si può caricare credito: il saldo sta nel cloud.', 'errore'); if (await caricoSospeso()) return;
-    var id = nuovoId(), imp1 = 0, ric = 0, campoR = false, tentato = false, tagli = (imp.tagli || [20, 50, 100]).slice(0, 5);
-    var v = finestra('Carica credito in contanti', '<div class="caricoG"><div><div class="aTesta cliC"><span>' + esc(c.nome + ' ' + c.cognome) + '<small>Badge ' + esc(c.codice) + '</small></span><span class="num"><small>Saldo</small>' + eur(c.saldo) + '</span></div><button type="button" class="visoreC" data-v="i"><small>Credito da caricare</small><b id="cI"></b></button><button type="button" class="visoreC" data-v="r"><small>Contante ricevuto</small><b id="cR"></b></button><div class="cResto" id="cX"></div><p class="prova ko" id="cE" hidden></p></div><div><div class="tasti">' + ['1', '2', '3', '4', '5', '6', '7', '8', '9', '00', '0', '⌫'].map(function (k) { return '<button type="button" data-k="' + k + '">' + k + '</button>'; }).join('') + '</div><div class="banconote" id="cT"></div></div></div>',
+    var id = nuovoId(), imp1 = 0, ric = 0, campoR = false, bs = '', tentato = false, tagli = (imp.tagli || [20, 50, 100]).slice(0, 5);
+    var v = finestra('Carica credito in contanti', '<div class="caricoG"><div><div class="aTesta cliC"><span>' + esc(c.nome + ' ' + c.cognome) + '<small>Badge ' + esc(c.codice) + '</small></span><span class="num"><small>Saldo</small>' + eur(c.saldo) + '</span></div><button type="button" class="visoreC" data-v="i"><small>Credito da caricare</small><b id="cI"></b></button><button type="button" class="visoreC" data-v="r"><small>Contante ricevuto</small><b id="cR"></b></button><div class="cResto" id="cX"></div><p class="prova ko" id="cE" hidden></p></div><div><div class="tasti">' + CIFRE().map(function (k) { return '<button type="button" data-k="' + k + '">' + k + '</button>'; }).join('') + '</div><div class="banconote" id="cT"></div></div></div>',
       [{ t: 'Annulla' }, { t: 'Carica', c: 'verde grande', f: async function () {
         if (imp1 > cent(imp.ricarica_max || 200) && !tentato && !await chiedi('Caricare ' + eur(imp1 / 100) + '?', 'È più del massimo previsto per le ricariche online (' + eur(imp.ricarica_max) + '). Controlla la cifra.', 'Sì, carica')) return false;
         var par = { p_id: id, p_cliente: c.id, p_importo: imp1 / 100, p_ricevuto: (ric || imp1) / 100 }, x; tentato = true; salvaLocale('renko_carico', JSON.stringify({ id: id, nome: c.nome + ' ' + c.cognome, importo: imp1 / 100 }));
@@ -863,7 +910,7 @@
     }
     $('.caricoG', v).onclick = function (e) {
       var b = e.target.closest('button'); if (!b || b.disabled) return; var x = campoR ? ric : imp1;
-      if (b.dataset.v) { campoR = b.dataset.v === 'r'; return dis(); } if (b.dataset.t) x = campoR ? ric + cent(b.dataset.t) : cent(b.dataset.t); else x = b.dataset.k === '⌫' ? Math.floor(x / 10) : Number(String(x) + b.dataset.k); x = Math.min(x, campoR ? 9999900 : 499999); if (campoR) ric = x; else imp1 = x; dis();
+      if (b.dataset.v) { campoR = b.dataset.v === 'r'; bs = ''; return dis(); } if (b.dataset.t) bs = ''; if (b.dataset.t) x = campoR ? ric + cent(b.dataset.t) : cent(b.dataset.t); else { bs = batti(bs, b.dataset.k); x = centesimi(bs); } x = Math.min(x, campoR ? 9999900 : 499999); if (campoR) ric = x; else imp1 = x; dis();
     }; dis();
   }
   /* Se il programma si e' chiuso a meta', prima di un nuovo carico si guarda com'e' finito quello di prima */

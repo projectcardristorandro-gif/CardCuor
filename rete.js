@@ -129,10 +129,10 @@ var Rete = (function () {
   }
   /* Lo stesso lavoro che fiscale_inizia prepara nel cloud */
   function lavoro(x, imp, aliq, metodi) {
-    var cu = imp.fiscale_protocollo === 'custom', manca = [], c = x.p, righe, pag;
+    var oz = imp.opzioni || {}, cu = imp.fiscale_protocollo === 'custom', manca = [], c = x.p, righe, pag;
     c.righe.forEach(function (r) { var a = uno(aliq, r.aliquota_id); if (cent(r.totale) > 0 && (!a || !a.reparto) && manca.indexOf(r.iva_nome) < 0) manca.push(r.iva_nome); }); if (manca.length) return { errore: 'Manca il numero sulla fiscale per: ' + manca.join(', ') + '. Impostalo in Impostazioni, Stampante fiscale' };
     if (c.romana) { var g = {}; c.righe.forEach(function (r) { g[r.aliquota_id] = (g[r.aliquota_id] || 0) + cent(r.netto); }); righe = Object.keys(g).filter(function (k) { return g[k] > 0; }).sort(function (a, b) { return g[b] - g[a]; }).map(function (k) { return { nome: c.romana.toUpperCase(), qta: 1, prezzo: g[k], reparto: uno(aliq, k).reparto }; }); }
-    else righe = c.righe.filter(function (r) { return cent(r.totale) > 0; }).map(function (r) { return { nome: r.nome, qta: r.qta, prezzo: cent(r.prezzo), reparto: uno(aliq, r.aliquota_id).reparto }; });
+    else righe = c.righe.filter(function (r) { return cent(r.totale) > 0; }).map(function (r) { return { nome: r.nome, qta: r.qta, prezzo: cent(r.prezzo), reparto: uno(aliq, r.aliquota_id).reparto, sotto: [oz.varianti_scontrino && r.varianti ? '+ ' + r.varianti : '', oz.nota_scontrino !== false ? r.nota : ''].filter(Boolean) }; });
     pag = c.pagamenti.filter(function (p) { return p.tipo !== 'contanti'; }).concat(c.pagamenti.filter(function (p) { return p.tipo === 'contanti'; })).map(function (p) { var m = uno(metodi, p.id), k = m && m.codice; if (k === null || k === undefined) k = p.tipo === 'contanti' ? (cu ? 0 : 1) : p.tipo === 'non_riscosso' && cu ? -1 : null; if (k === null) manca.push(p.nome); return { nome: p.nome, importo: cent(p.importo), ricevuto: cent(p.ricevuto), codice: k }; });
     if (manca.length) return { errore: 'Manca il codice fiscale del pagamento: ' + manca.join(', ') + '. Impostalo in Impostazioni, Stampante fiscale' };
     return { azione: 'scontrino', protocollo: imp.fiscale_protocollo, ip: imp.fiscale_ip, porta: imp.fiscale_porta, inizio: imp.fiscale_inizio, fissa: !!imp.fiscale_id, iva_modo: cu ? imp.fiscale_iva_modo : 'reparto', pagamenti: pag, righe: righe, cf: c.cf || '', sconto: c.romana ? 0 : cent(c.sconto), totale: cent(c.totale), coda: ['Conto n. ' + x.c.numero] };

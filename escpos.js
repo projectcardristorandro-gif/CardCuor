@@ -123,6 +123,8 @@ var EscPos = (function () {
       if (['scontrino', 'iva', 'annullo', 'gestionale'].indexOf(lavoro.azione) >= 0) { var an = lavoro.azione === 'annullo', nuovo = lavoro.azione === 'gestionale' || !!lavoro.cf, min = window.CassaBridge.windows ? [2, nuovo ? 8 : an ? 5 : 2] : nuovo ? [2, 2] : [1, an ? 4 : 2], ver = String(window.CassaBridge.versione()).split('.').map(Number);
         if (ver[0] < min[0] || ver[0] === min[0] && ver[1] < min[1]) return si({ esito: 'errore', messaggio: 'aggiorna l’app alla versione ' + min.join('.') + '.0 per ' + (nuovo ? lavoro.cf ? 'lo scontrino parlante' : 'stampare i documenti sulla fiscale' : an ? 'stampare gli annulli' : 'usare i nuovi pagamenti'), rif: '' }); }
       if (!window.CassaBridge.windows && (ver && (ver[0] < 1 || ver[0] === 1 && ver[1] < 3))) (lavoro.righe || []).forEach(function (x) { if (x.breve) x.nome = x.breve; });      // app Android vecchia: tutto nella descrizione
+      /* Note sotto il prodotto: le app piu' vecchie le sanno mettere solo sopra */
+      var va = String(window.CassaBridge.versione()).split('.').map(Number), mn = window.CassaBridge.windows ? [2, 9] : [2, 3]; if (va[0] < mn[0] || va[0] === mn[0] && va[1] < mn[1]) (lavoro.righe || []).forEach(function (x) { if (x.sotto && x.sotto.length) x.dettagli = (x.dettagli || []).concat(x.sotto); });
       var id = 'f' + (++n); attF[id] = { si: si, t: setTimeout(function () { window.__fiscaleEsito(id, { esito: 'incerto', messaggio: 'La fiscale non ha risposto in tempo. Guarda se il documento è uscito', rif: '' }); }, lavoro.azione === 'chiusura' || lavoro.azione === 'annullo' ? 260000 : 150000) };
       window.CassaBridge.fiscale(id, JSON.stringify(lavoro));
     });
