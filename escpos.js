@@ -55,7 +55,12 @@ var EscPos = (function () {
     if (c.titolo) { p.riga(c.titolo, { centro: true, grande: true }); p.coppia(c.sala + (c.coperti ? ' - coperti ' + c.coperti : ''), dataOra(c.creato_il).slice(-5), { forte: true }); }
     else p.coppia((c.tavolo ? 'Tavolo ' + c.tavolo + ' - ' : '') + 'Conto n. ' + c.numero, dataOra(c.creato_il).slice(-5), { forte: true });
     p.riga([c.cliente, c.operatore].filter(Boolean).join(' - ')); p.linea();
-    righe.slice().sort(function (a, b) { return (b.storno ? 1 : 0) - (a.storno ? 1 : 0); }).forEach(function (r) { p.riga((r.storno ? 'ANNULLA ' : '') + r.qta + ' x ' + r.nome, { grande: true }); if (r.varianti) p.riga('  + ' + r.varianti, { forte: true }); if (r.nota) p.riga('  ' + r.nota, { forte: true }); }); p.linea(); return p.fine();
+    var turni = righe.some(function (r) { return r.turno > 1; }), ut = 0;
+    righe.slice().sort(function (a, b) { return (b.storno ? 1 : 0) - (a.storno ? 1 : 0) || (a.turno || 1) - (b.turno || 1); }).forEach(function (r) { var tr = r.storno ? -1 : r.turno || 1; if (turni && tr > 0 && tr !== ut) p.riga('----- TURNO ' + tr + ' -----', { centro: true, forte: true }); ut = tr; p.riga((r.storno ? 'ANNULLA ' : '') + r.qta + ' x ' + r.nome, { grande: true }); if (r.varianti) p.riga('  + ' + r.varianti, { forte: true }); if (r.nota) p.riga('  ' + r.nota, { forte: true }); }); p.linea(); return p.fine();
+  }
+  function avanti(t, righe, st) {
+    var p = crea(Number(st.colonne) || 48); p.riga(st.nome, { centro: true, forte: true }); p.linea(); p.riga('AVANTI TURNO ' + t.turno, { centro: true, grande: true }); p.riga('TAVOLO ' + t.nome, { centro: true, grande: true }); p.linea();
+    righe.forEach(function (r) { p.riga(r.qta + ' x ' + r.nome, { forte: true }); if (r.varianti) p.riga('  + ' + r.varianti); if (r.nota) p.riga('  ' + r.nota); }); p.linea(); p.coppia(t.operatore, dataOra(new Date()).slice(-5)); return p.fine();
   }
   function avvisoCucina(testo, operatore, st) { var p = crea(Number(st.colonne) || 48); p.riga(st.nome, { centro: true, forte: true }); p.linea(); p.riga(testo, { grande: true, centro: true }); p.linea(); p.coppia(operatore, dataOra(new Date()).slice(-5)); return p.fine(); }
   function saldo(c, mov, i) {
@@ -105,6 +110,6 @@ var EscPos = (function () {
       window.CassaBridge.fiscale(id, JSON.stringify(lavoro));
     });
   }
-  function fiscaleComando(azione, i) { return fiscale({ azione: azione, protocollo: i.fiscale_protocollo, ip: i.fiscale_ip, porta: i.fiscale_porta }); }
-  return { fiscale: fiscale, fiscaleComando: fiscaleComando, preconto: preconto, avvisoCucina: avvisoCucina, ricarica: ricarica, pronto: pronto, manca: function () { return MANCA; }, comanda: comanda, saldo: saldo, statistiche: statistiche, conStampante: conStampante, conto: conto, prova: prova, stampa: stampa };
+  function fiscaleComando(azione, i) { return fiscale({ azione: azione, protocollo: i.fiscale_protocollo, ip: i.fiscale_ip, porta: i.fiscale_porta, fissa: !!i.fiscale_id }); }
+  return { fiscale: fiscale, fiscaleComando: fiscaleComando, preconto: preconto, avvisoCucina: avvisoCucina, avanti: avanti, ricarica: ricarica, pronto: pronto, manca: function () { return MANCA; }, comanda: comanda, saldo: saldo, statistiche: statistiche, conStampante: conStampante, conto: conto, prova: prova, stampa: stampa };
 })();

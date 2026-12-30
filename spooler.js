@@ -3,7 +3,7 @@
   var imp = {}, io = { permessi: [] }, pronto = false, occupato = false, pausa = false, lista = [], vista = 'eseguite', ultimo = '', letta = 0, fuori = 0;
   var K_PRESA = 'renko_spooler_presa', K_CORSO = 'renko_spooler_in_corso', K_ESITI = 'renko_spooler_esiti', K_CHI = 'renko_spooler_chiusura', chiusa = null, chiLetta = 0;
   window.__spoolerGiro = battito;                               // anche prima dell'accesso l'app sa che la pagina e' viva
-  if (!avvia()) return;
+  if (!avvia({}, 'spooler')) return;
   window.__spoolerGiro = giro; setInterval(giro, 5000);        // l'app Windows chiama anche lei: a finestra nascosta i timer del browser rallentano
   entra();
 
@@ -17,7 +17,7 @@
       pronto = true; elenco(); giro();
     } catch (e) { dici('errore', 'Collegamento assente', traduci(e)); setTimeout(entra, 10000); }
   }
-  async function leggiImp() { imp = await ok(sb.from('impostazioni').select('*').eq('id', 1).single()); applicaColore(imp.colore); $('#negozio').textContent = imp.nome_negozio + ' · Spooler fiscale'; }
+  async function leggiImp() { imp = await impDispositivo(await ok(sb.from('impostazioni').select('*').eq('id', 1).single())); applicaColore(imp.colore); $('#negozio').textContent = imp.nome_negozio + ' · Spooler fiscale'; }
 
   /* Stato grande in pagina e, nell'app, sull'icona vicino all'orologio */
   function dici(livello, titolo, testo) {
@@ -72,9 +72,9 @@
   function dataG(g) { return String(g).split('-').reverse().slice(0, 2).join('/'); }
   function disChiusura() {
     var d = $('#chiAuto'), c = chiusa, u = c.ultima; if (!c.attiva && !c.da_verificare.length) { d.hidden = true; return; } d.hidden = false;
-    d.innerHTML = '<p>' + (c.attiva ? '<b>Chiusura fiscale automatica alle ' + esc(c.ora) + '</b>' : '<b>Chiusura automatica disattivata</b>') + (u ? '<span>Ultima, ' + dataG(u.giorno) + ': ' + esc({ fatta: 'fatta', errore: 'non riuscita, riprovo da solo', in_corso: 'in corso', da_verificare: 'da verificare' }[u.stato]) + (u.messaggio && u.stato !== 'fatta' ? '. ' + esc(u.messaggio) : '') + '</span>' : '') + '</p>' + c.da_verificare.map(function (x) { return '<p class="prova ko">Chiusura del ' + dataG(x.giorno) + ' da verificare. ' + esc(x.messaggio) + '. ' + (io.permessi.indexOf('chiusura') >= 0 ? '<button class="btn piccolo chiaro" data-g="' + x.giorno + '" data-si="1">È stata fatta</button> <button class="btn piccolo chiaro" data-g="' + x.giorno + '">Non è stata fatta</button>' : 'Avvisa chi può fare le chiusure.') + '</p>'; }).join('');
+    d.innerHTML = '<p>' + (c.attiva ? '<b>Chiusura fiscale automatica alle ' + esc(c.ora) + '</b>' : '<b>Chiusura automatica disattivata</b>') + (u ? '<span>Ultima, ' + dataG(u.giorno) + ': ' + esc({ fatta: 'fatta', errore: 'non riuscita, riprovo da solo', in_corso: 'in corso', da_verificare: 'da verificare' }[u.stato]) + (u.messaggio && u.stato !== 'fatta' ? '. ' + esc(u.messaggio) : '') + '</span>' : '') + '</p>' + c.da_verificare.map(function (x) { return '<p class="prova ko">Chiusura del ' + dataG(x.giorno) + (x.nome ? ', ' + esc(x.nome) + ',' : '') + ' da verificare. ' + esc(x.messaggio) + '. ' + (io.permessi.indexOf('chiusura') >= 0 ? '<button class="btn piccolo chiaro" data-g="' + x.giorno + '" data-k="' + (x.fiscale || '') + '" data-si="1">È stata fatta</button> <button class="btn piccolo chiaro" data-g="' + x.giorno + '" data-k="' + (x.fiscale || '') + '">Non è stata fatta</button>' : 'Avvisa chi può fare le chiusure.') + '</p>'; }).join('');
   }
-  $('#chiAuto').onclick = function (e) { var b = e.target.closest('[data-g]'); if (!b) return; conBlocco(b, async function () { var si = !!b.dataset.si; if (!si && !await chiedi('La chiusura non è stata fatta?', 'Lo segno qui. Poi falla a mano con il pulsante “Chiusura fiscale”.', 'Non è stata fatta', true)) return; await rpc('spooler_chiusura_verificata', { p_giorno: b.dataset.g, p_fatta: si }); chiLetta = 0; giro(); }); };
+  $('#chiAuto').onclick = function (e) { var b = e.target.closest('[data-g]'); if (!b) return; conBlocco(b, async function () { var si = !!b.dataset.si; if (!si && !await chiedi('La chiusura non è stata fatta?', 'Lo segno qui. Poi falla a mano con il pulsante “Chiusura fiscale”.', 'Non è stata fatta', true)) return; await rpc('spooler_chiusura_verificata', Object.assign({ p_giorno: b.dataset.g, p_fatta: si }, b.dataset.k ? { p_fiscale: b.dataset.k } : {})); chiLetta = 0; giro(); }); };
   function diciChiusura() {
     if (chiusa && chiusa.da_verificare.length) dici('errore', 'Chiusura fiscale da verificare', 'Guarda sulla fiscale e conferma qui sotto.');
     else if (chiusa && chiusa.ultima && chiusa.ultima.stato === 'errore') dici('errore', 'Chiusura fiscale non riuscita', maiuscola(chiusa.ultima.messaggio) + '. Riprovo da solo ogni 5 minuti.');

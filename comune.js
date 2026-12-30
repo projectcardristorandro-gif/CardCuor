@@ -1,5 +1,5 @@
-/* Renko Card 2.0.0 - funzioni comuni */
-var VERSIONE = '2.0.0';
+/* Renko Card 2.1.0 - funzioni comuni */
+var VERSIONE = '2.1.0';
 var sb = null;
 function $(s, r) { return (r || document).querySelector(s); }
 function $$(s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); }
@@ -119,7 +119,7 @@ function avvia(opzioni, conOperatore) {
   if (conOperatore) {
     /* Una sola pagina usa l'accesso: il blocco condiviso del browser non serve, e su certi tablet resta chiuso finche' non si riapre l'app */
     opzioni.auth = Object.assign({ lock: function (nome, attesa, f) { return f(); } }, opzioni.auth || {});
-    opzioni.global = { fetch: function (u, o) { var g = leggiLocale('renko_operatore'); if (g && String(u && u.url || u).indexOf('/rest/v1/') >= 0) { var h = new Headers(o && o.headers || {}), n = {}; for (var k in o) n[k] = o[k]; h.set('x-operatore', g); n.headers = h; o = n; } if (window.Rete && !(o && o.signal) && window.AbortController) { return conLimite(u, o || {}); } return fetch(u, o); } };
+    opzioni.global = { fetch: function (u, o) { var g = conOperatore === true && leggiLocale('renko_operatore'), di = leggiLocale('renko_dispositivo'); if ((g || di) && String(u && u.url || u).indexOf('/rest/v1/') >= 0) { var h = new Headers(o && o.headers || {}), n = {}; for (var k in o) n[k] = o[k]; if (g) h.set('x-operatore', g); if (di) h.set('x-dispositivo', di); n.headers = h; o = n; } if (window.Rete && !(o && o.signal) && window.AbortController) { return conLimite(u, o || {}); } return fetch(u, o); } };
   }
   var c = collegamentoAttuale();
   $$('[data-collega]').forEach(function (b) { b.onclick = finestraCollegamento; });
@@ -136,6 +136,10 @@ function salvaFile(nome, testo, tipo) {
   if (window.CassaBridge && window.CassaBridge.salva) { var u = new TextEncoder().encode(testo), s = ''; for (var i = 0; i < u.length; i += 8192) s += String.fromCharCode.apply(null, u.subarray(i, i + 8192)); var r = window.CassaBridge.salva(nome, btoa(s)); if (r.indexOf('ok:') === 0) avviso('Salvato in ' + r.slice(3)); else avviso(r.slice(3), 'errore'); return; }
   var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([testo], { type: tipo })); a.download = nome; a.click();
 }
+/* Stampante fiscale di questo dispositivo sopra le impostazioni generali. f = riga di "fiscali", null = la principale */
+function conFiscale(imp, f) { return Object.assign({}, imp, f ? { fiscale_id: f.id, fiscale_nome: f.nome, fiscale_protocollo: f.protocollo, fiscale_ip: f.ip, fiscale_porta: f.porta, fiscale_inizio: f.inizio, fiscale_iva_modo: f.iva_modo, fiscale_z: f.z, fiscale_doc: f.doc } : { fiscale_id: null }); }
+function codiceFiscale(imp, f, tipo, id, generale) { if (!f) return generale; var c = (f.codici || {})[tipo] || {}; if (c[id] !== undefined && c[id] !== null) return Number(c[id]); return f.protocollo === imp.fiscale_protocollo && (tipo !== 'iva' || f.protocollo !== 'custom' || f.iva_modo === imp.fiscale_iva_modo) ? generale : null; }
+async function impDispositivo(imp) { try { var d = await ok(sb.from('dispositivi').select('*').eq('id', leggiLocale('renko_dispositivo') || nuovoId())); if (!d.length || !d[0].fiscale_id) return conFiscale(imp, null); return conFiscale(imp, (await ok(sb.from('fiscali').select('*').eq('id', d[0].fiscale_id)))[0]); } catch (e) { if (e.code) return conFiscale(imp, null); throw e; } }
 function applicaColore(c) {
   if (!/^#[0-9a-f]{6}$/i.test(c || '')) return;
   document.documentElement.style.setProperty('--marca', c); document.documentElement.style.setProperty('--su-marca', testoSu(c));
