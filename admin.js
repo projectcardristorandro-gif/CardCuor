@@ -1,7 +1,7 @@
 /* Amministrazione */
 (function () {
   var V = $('#vista'), imp = {}, scheda = 'panoramica', giro = 0;
-  var SCHEDE = [['panoramica', 'Panoramica'], ['clienti', 'Clienti'], ['movimenti', 'Movimenti card'], ['ricariche', 'Ricariche'], ['conti', 'Movimenti fiscali'], ['contiNf', 'Conti'], ['fatture', 'Fatture'], ['archivi', 'Archivi'], ['statistiche', 'Statistiche'], ['impostazioni', 'Impostazioni']];
+  var SCHEDE = [['panoramica', 'Panoramica'], ['clienti', 'Clienti'], ['movimenti', 'Movimenti card'], ['ricariche', 'Ricariche'], ['conti', 'Movimenti fiscali'], ['contiNf', 'Conti'], ['fatture', 'Fatture'], ['archivi', 'Archivi'], ['statistiche', 'Statistiche'], ['dati', 'Backup e dati'], ['impostazioni', 'Impostazioni']];
   /* Aperto dalla cassa: se l'operatore e' amministratore entra subito, altrimenti serve un accesso
      amministratore che vale solo per questa visita, senza scollegare la cassa */
   var daCassa = /[?&]da=cassa/.test(location.search), temporanea = false;
@@ -35,6 +35,7 @@
   function inizio(g) { return new Date(g + 'T00:00:00').toISOString(); }
 
   var VISTE = {
+    dati: function (vivo) { return Dati.vista(V, vivo, imp); },
     panoramica: async function (vivo, dal, al) {
       dal = dal || giorno(new Date()); al = al || dal; var d = await rpc('admin_riepilogo', { p_dal: dal, p_al: al }); if (!vivo()) return; var t = d.totali;
       V.innerHTML = '<div class="testata"><h1>Panoramica</h1><input type="date" id="dal" aria-label="Dal" value="' + dal + '"><input type="date" id="al" aria-label="Al" value="' + al + '"><button class="btn" id="vai">Mostra</button></div>' +

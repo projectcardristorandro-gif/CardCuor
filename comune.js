@@ -1,5 +1,5 @@
-/* Renko Card 2.6.0 - funzioni comuni */
-var VERSIONE = '2.6.0';
+/* Renko Card 2.7.0 - funzioni comuni */
+var VERSIONE = '2.7.0';
 var sb = null;
 function $(s, r) { return (r || document).querySelector(s); }
 function $$(s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); }
@@ -111,6 +111,7 @@ function finestraCollegamento() {
 function conLimite(u, o) {
   var via = String(u && u.url || u), legge = (!o.method || o.method === 'GET') && via.indexOf('/rest/v1/') >= 0 || /\/rpc\/(staff_conto|staff_ricarica|staff_cerca_clienti|mio_profilo|mio_ruolo|tavolo_tieni)$/.test(via);
   function prova(ms) { var a = new AbortController(), t = setTimeout(function () { a.abort(); }, ms), m = {}; for (var j in o) m[j] = o[j]; m.signal = a.signal; return fetch(u, m).finally(function () { clearTimeout(t); }); }
+  if (/\/rpc\/(backup_|ripristino_|importa_)/.test(via)) return prova(300000);
   return legge ? prova(5000).catch(function () { return prova(7000); }) : prova(25000);
 }
 function avvia(opzioni, conOperatore) {
