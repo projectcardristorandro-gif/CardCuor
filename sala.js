@@ -12,12 +12,19 @@ var Sala = (function () {
   }
   function chiudi() { $('#app').classList.remove('scegliT'); vista = ''; S().hidden = true; modifica = false; scelta = null; sel = null; }
   /* Legge la sala e ne tiene una copia, che serve se cade la rete */
-  async function chiediSala() { var r = await Promise.all([tutti('sale'), tutti('tavoli'), ok(sb.from('tavoli_conti').select('id,tavolo_id,versione,coperti,totale,aperto_il,preconto_il,dispositivo,dispositivo_nome,visto_il,dati'))]); if (!Rete.giu()) Rete.tieni('sala', { sale: r[0], tavoli: r[1], conti: r[2], t: Date.now() }); return r; }
+  var CAMPI = 'id,tavolo_id,versione,coperti,totale,aperto_il,preconto_il,dispositivo,dispositivo_nome,visto_il,dati', conEta = true;
+  /* Da quanto un tavolo e' in mano a qualcuno lo dice il database: l'ora di un tablet puo' essere sbagliata */
+  async function chiediConti() {
+    var r = await sb.from('tavoli_conti').select(CAMPI + (conEta ? ',da_secondi,da_dispositivo' : '')); if (r.error && conEta && r.error.code === '42703') { conEta = false; return chiediConti(); }
+    var l = await ok(r); l.forEach(function (c) { if (typeof c.da_secondi === 'number') c.visto_il = new Date(Date.now() - c.da_secondi * 1000).toISOString(); delete c.da_secondi; }); return l;
+  }
+  function inUso(c) { return !!(c && c.dispositivo && c.dispositivo !== Cassa.disp && c.visto_il && Date.now() - new Date(c.visto_il) < 90000); }
+  async function chiediSala() { var r = await Promise.all([tutti('sale'), tutti('tavoli'), chiediConti()]); if (!Rete.giu()) Rete.tieni('sala', { sale: r[0], tavoli: r[1], conti: r[2], t: Date.now() }); return r; }
   function fotografa() { chiediSala().catch(function () { /* al prossimo giro */ }); }
   async function carica() {
     var g = ++giro, r; if (!Rete.giu()) try { r = await chiediSala(); } catch (e) { if (!isRete(e) || !await Rete.caduta()) throw e; }
     if (Rete.giu()) { var q; try { q = await Rete.salaOra(); } catch (e) { if (!e.tornata) throw e; } if (!q) return carica(); r = [q.sale, q.tavoli, q.conti]; } if (g !== giro) return;
-    var f = JSON.stringify([r, modifica, !!scelta, new Date().getMinutes()]); if (f === vista && ($('#foglio') || $('#palTav'))) return; vista = f; metti(r[0], r[1], r[2]); disegna();      // niente di nuovo: non si ridisegna
+    var f = JSON.stringify([r, r[2].map(inUso), modifica, !!scelta, new Date().getMinutes()], function (k, x) { return k === 'visto_il' ? undefined : x; }); metti(r[0], r[1], r[2]); if (f === vista && ($('#foglio') || $('#palTav'))) return; vista = f; disegna();      // niente di nuovo: non si ridisegna
   }
   var vista = '';
   function metti(a, b, c) { sale = a; tavoli = b; conti = c; esiste = tavoli.length > 0; if (!sale.some(function (x) { return x.id === salaId; })) salaId = sale.length ? sale[0].id : null; }
@@ -28,12 +35,31 @@ var Sala = (function () {
 
   /* Palmare: niente piantina, i tavoli in fila da toccare col pollice */
   function disPalmare() {
-    var l = veri(qui()).sort(function (a, b) { return a.nome.localeCompare(b.nome, 'it', { numeric: true }); }), occ = l.filter(contoDi).length, su = $('#palTav') ? $('#palTav').scrollTop : 0, era = disPalmare.sala === salaId; disPalmare.sala = salaId;
+    var l = veri(qui()).sort(function (a, b) { return a.nome.localeCompare(b.nome, 'it', { numeric: true }); }), occ = l.filter(contoDi).length, su = $('#palTav') ? $('#palTav').scrollTop : 0, giu = $('#palTav') ? $('#palTav').scrollLeft : 0, P = Cassa.vistaPalm(), mappa = P.tav === 'mappa', era = disPalmare.sala === salaId + P.tav; disPalmare.sala = salaId + P.tav;
     if (!sale.length || !veri(tavoli).length) { S().innerHTML = '<div class="scheda accesso"><h2>Non ci sono ancora tavoli</h2><p>Sale e tavoli si creano da una cassa, con Modifica sala. Poi premi Aggiorna.</p><button class="btn" id="sAgg">Aggiorna</button></div>'; $('#sAgg').onclick = mostra; return; }
     S().innerHTML = (scelta ? '<div class="palScelta"><b>' + esc(scelta.titolo) + '</b><button class="btn chiaro" id="sAnnulla">Annulla</button></div>' : '') + '<div class="sezioni" role="tablist">' + sale.map(function (x) { var n = veri(tavoli).filter(function (t) { return t.sala_id === x.id && contoDi(t); }).length; return '<button role="tab" data-s="' + x.id + '" aria-selected="' + (x.id === salaId) + '">' + esc(x.nome) + (n ? '<i>' + n + '</i>' : '') + '</button>'; }).join('') + '</div>' +
-      '<div id="palTav">' + (l.map(tavolo).join('') || '<p class="vuoto">Questa sala non ha tavoli.</p>') + '</div><p class="palNota">' + occ + ' di ' + l.length + ' occupati. Tieni premuto un tavolo per le funzioni.</p>';
-    $('#app').classList.toggle('scegliT', !!scelta); $('#palTav').scrollTop = era ? su : 0; if ($('#sAnnulla')) $('#sAnnulla').onclick = chiudi; $('.sezioni', S()).onclick = function (e) { var b = e.target.closest('[data-s]'); if (b) { salaId = b.dataset.s; salvaLocale('renko_sala', salaId); disegna(); } };
+      '<div id="palTav" class="' + (mappa ? 'mappa' : 'lista') + '">' + (l.length ? mappa ? '<div id="palSpazio"><div id="foglio">' + qui().map(tavolo).join('') + '</div></div>' : l.map(tavolo).join('') : '<p class="vuoto">Questa sala non ha tavoli.</p>') + '</div>' + legenda() +
+      '<div class="palVista"><div class="segmenti"><button type="button" data-v="lista" aria-pressed="' + !mappa + '">Elenco</button><button type="button" data-v="mappa" aria-pressed="' + mappa + '">Mappa</button></div><button type="button" data-g="-1" aria-label="Tavoli più piccoli">−</button><button type="button" data-g="1" aria-label="Tavoli più grandi">+</button></div>';
+    if (mappa && l.length) { misuraMappa(P.zoom); pizzica($('#palTav')); }
+    $('.palVista', S()).onclick = function (e) { var b = e.target.closest('button'); if (!b) return; if (b.dataset.v) { Cassa.vistaPalm({ tav: b.dataset.v }); return disegna(); } var g = Number(b.dataset.g); if (mappa) { var z = Math.max(1, Math.min(5, Cassa.vistaPalm().zoom * (g > 0 ? 1.3 : 1 / 1.3))); Cassa.vistaPalm({ zoom: z }); misuraMappa(z); } else Cassa.vistaPalm({ col: Math.max(2, Math.min(6, Cassa.vistaPalm().col - g)) }); };
+    $('#app').classList.toggle('scegliT', !!scelta); if (era) { $('#palTav').scrollTop = su; $('#palTav').scrollLeft = giu; } if ($('#sAnnulla')) $('#sAnnulla').onclick = chiudi; $('.sezioni', S()).onclick = function (e) { var b = e.target.closest('[data-s]'); if (b) { salaId = b.dataset.s; salvaLocale('renko_sala', salaId); disegna(); } };
     $('#palTav').onclick = function (e) { var b = e.target.closest('[data-t]'); if (b) tocca(b); }; $('#palTav').oncontextmenu = function (e) { e.preventDefault(); var b = e.target.closest('[data-t]'), t = b && uno(b.dataset.t); if (t && !scelta && !$('.velo')) Cassa.menuTavolo(t, contoDi(t)); };
+  }
+  function legenda() { return '<p class="legenda">' + [['libero', 'Libero'], ['occupato', 'Occupato'], ['inUso', 'In lavorazione'], ['legato', 'Collegati'], ['conto', 'Conto chiesto'], ['prenotato', 'Prenotato']].map(function (x) { return '<span><i class="' + x[0] + '"></i>' + x[1] + '</span>'; }).join('') + '</p>'; }
+
+  /* ---- vista a mappa del palmare: la piantina ritagliata sui tavoli, si allarga coi tasti o con due dita */
+  function riquadro(l) { var a = { x: 1e4, y: 1e4, x1: 0, y1: 0 }; l.forEach(function (t) { a.x = Math.min(a.x, t.x); a.y = Math.min(a.y, t.y); a.x1 = Math.max(a.x1, t.x + t.l); a.y1 = Math.max(a.y1, t.y + t.a); }); return l.length ? a : { x: 0, y: 0, x1: L, y1: A }; }
+  function misuraMappa(z, cx, cy) {
+    var p = $('#palTav'), f = $('#foglio'), s = $('#palSpazio'); if (!p || !f || !s) return; var r = riquadro(qui()), M = 12, w = r.x1 - r.x, h = r.y1 - r.y, prima = scala, W = p.clientWidth - 2 * M;
+    if (cx === undefined) { cx = p.clientWidth / 2; cy = p.clientHeight / 2; } var px = (p.scrollLeft + cx - M) / prima, py = (p.scrollTop + cy - M) / prima; scala = W / w * z;
+    s.style.width = w * scala + 2 * M + 'px'; s.style.height = h * scala + 2 * M + 8 + 'px'; f.style.transform = 'scale(' + scala + ')'; f.style.left = M - r.x * scala + 'px'; f.style.top = M - r.y * scala + 'px';
+    f.style.setProperty('--fb', Math.max(13, Math.min(24, 34 * scala)) / scala + 'px'); f.style.setProperty('--fs', Math.max(10.5, Math.min(14, 17 * scala)) / scala + 'px'); f.classList.toggle('stretta', scala < 0.72); p.scrollLeft = px * scala + M - cx; p.scrollTop = py * scala + M - cy;
+  }
+  function pizzica(p) {
+    var d0 = 0, z0 = 1; function dist(e) { return Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY); }
+    p.addEventListener('touchstart', function (e) { if (e.touches.length === 2) { d0 = dist(e); z0 = Cassa.vistaPalm().zoom; } }, { passive: true });
+    p.addEventListener('touchmove', function (e) { if (e.touches.length !== 2 || !d0) return; e.preventDefault(); var q = p.getBoundingClientRect(), z = Math.max(1, Math.min(5, z0 * dist(e) / d0)); Cassa.vistaPalm({ zoom: z }); misuraMappa(z, (e.touches[0].clientX + e.touches[1].clientX) / 2 - q.left, (e.touches[0].clientY + e.touches[1].clientY) / 2 - q.top); }, { passive: false });
+    p.addEventListener('touchend', function (e) { if (e.touches.length < 2) d0 = 0; });
   }
   function disegna() {
     if (Cassa.palmare) return disPalmare();
@@ -44,7 +70,7 @@ var Sala = (function () {
       (modifica ? '<span class="nota">Trascina i tavoli. Tocca un tavolo per cambiarlo.</span><button class="btn verde" id="sFine">Fine</button>' : scelta ? '<b class="sceltaT">' + esc(scelta.titolo) + '</b><button class="btn chiaro" id="sAnnulla">Annulla</button>' :
         '<span class="salaNumeri"><span><b>' + occ + '</b> di ' + veri(tavoli).length + ' occupati</span><span><b>' + cop + '</b> coperti</span><span><b>' + eur(tot) + '</b> da incassare</span></span>' + (puo ? '<button class="btn chiaro" id="sMod">Modifica sala</button>' : '') + '<button class="btn" id="sBanco">Banco</button>') + '</div>' +
       (porta && !scelta && !modifica ? '<p class="prova">Hai un conto aperto al banco: tocca il tavolo su cui metterlo, oppure premi Banco per tornarci.</p>' : '') +
-      '<div class="salaCorpo"><div class="piantina' + (modifica ? ' inModifica' : '') + '" id="pianta">' + (l.length ? '' : '<p class="vuoto">' + (modifica ? 'Aggiungi il primo tavolo dal riquadro a destra.' : 'Questa sala non ha ancora tavoli.' + (puo ? ' Premi “Modifica sala” per metterli.' : '')) + '</p>') + '<div id="foglio">' + l.map(tavolo).join('') + '</div></div>' + (modifica ? '<aside class="pannello" id="pann"></aside>' : '') + '</div>';
+      '<div class="salaCorpo"><div class="piantina' + (modifica ? ' inModifica' : '') + '" id="pianta">' + (l.length ? '' : '<p class="vuoto">' + (modifica ? 'Aggiungi il primo tavolo dal riquadro a destra.' : 'Questa sala non ha ancora tavoli.' + (puo ? ' Premi “Modifica sala” per metterli.' : '')) + '</p>') + '<div id="foglio">' + l.map(tavolo).join('') + '</div></div>' + (modifica ? '<aside class="pannello" id="pann"></aside>' : '') + '</div>' + (modifica ? '' : legenda());
     misura();
     $('.sezioni', S()).onclick = function (e) { var b = e.target.closest('button'); if (!b) return; if (b.dataset.piu) return nuovaSala(); salaId = b.dataset.s; sel = null; salvaLocale('renko_sala', salaId); disegna(); };
     if ($('#sFine')) $('#sFine').onclick = function () { modifica = false; sel = null; mostra(); }; if ($('#sAnnulla')) $('#sAnnulla').onclick = chiudi; if ($('#sBanco')) $('#sBanco').onclick = chiudi; if ($('#sMod')) $('#sMod').onclick = function () { modifica = true; sel = null; disegna(); };
@@ -54,15 +80,15 @@ var Sala = (function () {
     var c = contoDi(t), cl = 'tavolo ' + t.forma, dentro = '<b>' + esc(t.nome) + '</b>', eti = t.nome;
     if (t.forma === 'arredo') return '<div class="' + cl + (sel === t.id ? ' scelto' : '') + '" data-t="' + t.id + '" style="' + posto(t) + '">' + dentro + (modifica ? '<i class="maniglia"></i>' : '') + '</div>';
     if (c && !modifica) {
-      var att = (c.dati.righe || []).some(Cassa.sospesa), uso = c.dispositivo && c.dispositivo !== Cassa.disp && Date.now() - new Date(c.visto_il) < 90000;
-      var lk = c.tavolo_id !== t.id, tr = c.dati.turno || 1; cl += c.preconto_il ? ' conto' : ' occupato'; if (lk || (c.dati.collegati || []).length) cl += ' legato'; dentro += lk ? '<small>con il ' + esc(Cassa.nomeDi(c.tavolo_id)) + '</small>' : '<strong>' + eur(c.totale) + '</strong><small>' + (c.preconto_il ? 'conto ' : tr > 1 || (c.dati.righe || []).some(function (r) { return r.t > 1; }) ? 'T' + tr + ' ' : '') + (c.coperti ? c.coperti + ' cop. ' : '') + Cassa.daQuanto(c.aperto_il) + '</small>' + (att ? '<i class="attesa" title="Prodotti da inviare"></i>' : '') + (uso ? '<em>' + esc(c.dispositivo_nome || 'in uso') + '</em>' : ''); eti = 'Tavolo ' + t.nome + (c.preconto_il ? ', conto chiesto, ' : ', occupato, ') + eur(c.totale);
+      var att = (c.dati.righe || []).some(Cassa.sospesa), uso = inUso(c), di = uso && (c.da_dispositivo || (Lan.uno(c.dispositivo) || {}).nome || c.dispositivo_nome || 'altro dispositivo');
+      var lk = c.tavolo_id !== t.id, tr = c.dati.turno || 1; cl += c.preconto_il ? ' conto' : ' occupato'; if (lk || (c.dati.collegati || []).length) { cl += ' legato'; if (!lk) dentro = '<b>' + esc([t.nome].concat(c.dati.collegati.map(Cassa.nomeDi).filter(Boolean)).join('+')) + '</b>'; } if (uso) cl += ' inUso'; dentro += lk ? '<small>con il ' + esc(Cassa.nomeDi(c.tavolo_id)) + '</small>' : '<strong>' + eur(c.totale) + '</strong><small>' + (c.preconto_il ? 'conto ' : tr > 1 || (c.dati.righe || []).some(function (r) { return r.t > 1; }) ? 'T' + tr + ' ' : '') + (c.coperti ? c.coperti + ' cop. ' : '') + Cassa.daQuanto(c.aperto_il) + '</small>' + (att ? '<i class="attesa" title="Prodotti da inviare"></i>' : '') + (uso ? '<em>' + esc(di) + '</em>' : ''); eti = 'Tavolo ' + t.nome + (c.preconto_il ? ', conto chiesto, ' : ', occupato, ') + eur(c.totale) + (uso ? ', in lavorazione su ' + di : '') + (lk ? ', collegato al ' + Cassa.nomeDi(c.tavolo_id) : '');
     } else { var pr = !modifica && t.prenotato; cl += pr ? ' libero prenotato' : ' libero'; dentro += pr ? '<small>' + esc(pr.ora) + '</small><small>' + esc(pr.nome) + '</small>' : '<small>' + (t.posti ? t.posti + ' posti' : '') + '</small>'; if (!modifica) eti = 'Tavolo ' + t.nome + ', libero'; }
     if (scelta && t.id === scelta.escluso) cl += ' escluso'; if (sel === t.id) cl += ' scelto';
     return '<button type="button" class="' + cl + '" data-t="' + t.id + '" aria-label="' + esc(eti) + '" style="' + posto(t) + '">' + dentro + (modifica ? '<i class="maniglia"></i>' : '') + '</button>';
   }
   function posto(t) { return 'left:' + t.x + 'px;top:' + t.y + 'px;width:' + t.l + 'px;height:' + t.a + 'px'; }
   function misura() { var p = $('#pianta'), f = $('#foglio'); if (!p || !f) return; var w = p.clientWidth - 20, h = p.clientHeight - 20; scala = Math.max(0.3, Math.min(w / L, h > 200 ? h / A : 9)); f.style.transform = 'scale(' + scala + ')'; f.style.left = Math.max(10, (p.clientWidth - L * scala) / 2) + 'px'; p.style.minHeight = A * scala + 20 + 'px'; }
-  window.addEventListener('resize', function () { if (aperta()) misura(); });
+  window.addEventListener('resize', function () { if (aperta()) { misura(); if (Cassa.palmare) misuraMappa(Cassa.vistaPalm().zoom); } });
 
   function tocca(b) {
     var t = tavoli.filter(function (x) { return x.id === b.dataset.t; })[0], c = t && contoDi(t); if (!t || t.forma === 'arredo') return;
