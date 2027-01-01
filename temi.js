@@ -19,17 +19,20 @@ var Temi = (function () {
   }
   /* Il colore del locale, ma non cupo: resta leggibile con il bianco sopra */
   function marca(k) { var t = tono(k); return hsl(t.d < 0.08 ? 210 : t.h, 0.52, t.h > 40 && t.h < 190 && t.d >= 0.08 ? 0.34 : 0.45); }
-  function vicini(a, b) { function L(c) { var p = pezzi(c).map(function (x) { x /= 255; return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); }); return 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2]; } var x = L(a), y = L(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05) < 4; }
+  function vicini(a, b) { return rapporto(a, b) < 4; }
+  function rapporto(a, b) { function L(c) { var p = pezzi(c).map(function (x) { x /= 255; return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); }); return 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2]; } var x = L(a), y = L(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); }
+  /* Il colore pieno piu' chiaro su cui il bianco si legge ancora bene */
+  function pieno(k) { var t = tono(k), g = t.d < 0.12, h = g ? 215 : t.h >= 345 || t.h < 12 ? 10 : t.h, l = 0.66, c; do { c = hsl(h, g ? 0.14 : 0.60, l); l -= 0.02; } while (rapporto('#ffffff', c) < 3.8 && l > 0.2); return c; }
   function vari(k, suo) {
     k = /^#[0-9a-f]{6}$/i.test(k) ? k : '#4b5a60'; 
     var d = dolci(k), q = pezzi(d.v).join(',');
-    return '--c:' + k + ';--tx:' + (suo || testoSu(k)) + ';--bordo:' + scura(k, 0.32) + ';--d1:' + d.a + ';--d2:' + d.b + ';--dv:' + d.v + ';--dr:' + q + ';--di:' + (suo && !vicini(suo, d.b) ? suo : d.i) + ';';
+    return '--c:' + k + ';--tx:' + (suo || testoSu(k)) + ';--bordo:' + scura(k, 0.32) + ';--d1:' + d.a + ';--d2:' + d.b + ';--dv:' + d.v + ';--dr:' + q + ';--di:' + (suo && !vicini(suo, d.b) ? suo : d.i) + ';--ds:' + pieno(k) + ';';
   }
   function valido(t) { return ELENCO.some(function (x) { return x[0] === t; }) ? t : 'vetro'; }
   function spazio(l) { return l.spazio === undefined || l.spazio === null || isNaN(l.spazio) ? 4 : Number(l.spazio); }
   function applica(l) {
-    var h = document.documentElement, t = valido(l.tema); h.className = h.className.split(/\s+/).filter(function (c) { return !/^(t|an|om|sf)-/.test(c) && c !== 'dolce' && c !== 'forme'; }).join(' ');
-    h.classList.add('t-' + t); if (t !== 'classico') h.classList.add('dolce'); if (/^rz/.test(t) && (!l.angoli || l.angoli === 'tema')) h.classList.add('forme'); [['an', l.angoli], ['om', l.ombre], ['sf', l.sfum]].forEach(function (x) { if (x[1] && x[1] !== 'tema') h.classList.add(x[0] + '-' + x[1]); }); h.style.setProperty('--g', spazio(l) + 'px');
+    var h = document.documentElement, t = valido(l.tema); h.className = h.className.split(/\s+/).filter(function (c) { return !/^(t|an|om|sf)-/.test(c) && c !== 'dolce'; }).join(' ');
+    h.classList.add('t-' + t); if (t !== 'classico') h.classList.add('dolce'); [['an', l.angoli], ['om', l.ombre], ['sf', l.sfum]].forEach(function (x) { if (x[1] && x[1] !== 'tema') h.classList.add(x[0] + '-' + x[1]); }); h.style.setProperty('--g', spazio(l) + 'px');
   }
   /* Distanza vera tra un tasto e l'altro: in verticale conta anche lo spessore */
   function passo() { var s = getComputedStyle(document.documentElement), g = parseFloat(s.getPropertyValue('--g')), p = parseFloat(s.getPropertyValue('--sp')); if (isNaN(g)) g = 4; return { x: g, y: g + (isNaN(p) ? 0 : p) }; }
