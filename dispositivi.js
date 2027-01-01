@@ -6,7 +6,10 @@ var Lan = (function () {
   try { S = JSON.parse(leggiLocale(K) || 'null') || S; } catch (e) { /* si riscarica */ }
   function ponte() { return !!(window.CassaBridge && window.CassaBridge.lanInvia); }
   function attiva() { return ponte() && !!S.chiave && !!(window.crypto && crypto.subtle); }
-  function tieni(r) { S = { chiave: r.chiave, dispositivi: r.dispositivi }; salvaLocale(K, JSON.stringify(S)); }
+  /* Sulla cassa principale standalone la chiave cambia quando si toglie un dispositivo: chi e' ancora in elenco la riceve al primo messaggio */
+  var VECCHIE = []; try { VECCHIE = JSON.parse(leggiLocale('renko_lan_vecchie') || '[]'); } catch (e) { VECCHIE = []; }
+  function cambiata(k) { if (window.Locale && Locale.server() && S.chiave && S.chiave !== k) { VECCHIE = [S.chiave].concat(VECCHIE).slice(0, 5); salvaLocale('renko_lan_vecchie', JSON.stringify(VECCHIE)); } }
+  function tieni(r) { cambiata(r.chiave); S = { chiave: r.chiave, dispositivi: r.dispositivi }; salvaLocale(K, JSON.stringify(S)); }
   function uno(id) { return S.dispositivi.filter(function (d) { return d.id === id; })[0]; }
   function altri() { return S.dispositivi.filter(function (d) { return d.id !== MIO && d.ip && d.porta; }); }
   /* Palmare: solo sale, tavoli e ordini. Quello che puo' fare in piu' lo decide l'amministratore */
@@ -23,26 +26,33 @@ var Lan = (function () {
 
   function b64(u) { var s = ''; for (var i = 0; i < u.length; i += 8192) s += String.fromCharCode.apply(null, u.subarray(i, i + 8192)); return btoa(s); }
   function da64(t) { var s = atob(t), u = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; }
+  async function altraChiave(k) { return crypto.subtle.importKey('raw', da64(k), 'AES-GCM', false, ['encrypt', 'decrypt']); }
   async function chiave() { if (chiaveDi !== S.chiave) { chiaveJs = await crypto.subtle.importKey('raw', da64(S.chiave), 'AES-GCM', false, ['encrypt', 'decrypt']); chiaveDi = S.chiave; } return chiaveJs; }
-  async function chiudi(o) { var iv = crypto.getRandomValues(new Uint8Array(12)), c = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv }, await chiave(), new TextEncoder().encode(JSON.stringify(o)))), t = new Uint8Array(12 + c.length); t.set(iv); t.set(c, 12); return b64(t); }
-  async function apri(t) { var u = da64(t); return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: u.subarray(0, 12) }, await chiave(), u.subarray(12)))); }
+  async function chiudi(o, K) { var iv = crypto.getRandomValues(new Uint8Array(12)), c = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv }, K || await chiave(), new TextEncoder().encode(JSON.stringify(o)))), t = new Uint8Array(12 + c.length); t.set(iv); t.set(c, 12); return b64(t); }
+  async function apri(t, K) { var u = da64(t); return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: u.subarray(0, 12) }, K || await chiave(), u.subarray(12)))); }
 
   /* Manda una richiesta a un dispositivo. Un errore con "codice" viene dall'altro dispositivo; senza, vuol dire che non risponde */
   async function manda(id, op, dati, ms) {
-    var d = uno(id); if (!attiva() || !d || !d.ip || !d.porta) throw new Error('dispositivo non raggiungibile'); var m = { id: nuovoId(), da: MIO, ip: ip, porta: porta, op: op, d: dati || {} }, testo = await chiudi(m);
-    var r = await chiama(ms || 6000, function (x) { window.CassaBridge.lanInvia(x, d.ip, d.porta, testo, ms || 6000); });
-    try { r = await apri(r); } catch (e) { throw new Error('chiave diversa: il dispositivo deve collegarsi una volta a Internet'); } if (r.id !== m.id) throw new Error('risposta non valida');
+    var d = uno(id); if (!attiva() || !d || !d.ip || !d.porta) throw new Error('dispositivo non raggiungibile'); return mandaA(d.ip, d.porta, op, dati, ms);
+  }
+  function grezzo(ip2, porta2, testo, ms) { if (!ponte()) return Promise.reject(new Error('serve l’app Renko Card Cassa')); return chiama(ms, function (x) { window.CassaBridge.lanInvia(x, ip2, porta2, testo, ms); }); }
+  async function mandaA(ip2, porta2, op, dati, ms) {
+    if (!attiva()) throw new Error('dispositivo non raggiungibile'); var m = { id: nuovoId(), da: MIO, ip: ip, porta: porta, op: op, d: dati || {} }, testo = await chiudi(m);
+    var r = await grezzo(ip2, porta2, testo, ms || 6000);
+    try { r = await apri(r); } catch (e) { throw new Error('chiave diversa: il dispositivo deve collegarsi una volta a Internet'); } if (r.id !== m.id) throw new Error('risposta non valida'); if (r.chiave && window.Locale && Locale.client()) { S.chiave = r.chiave; salvaLocale(K, JSON.stringify(S)); }
     if (r.errore) { var e2 = new Error(r.errore); e2.codice = r.codice || 'ERR'; throw e2; } return r.r;
   }
   window.__lanArriva = async function (rid, testo, da) {
-    var m; if (!attiva()) return; try { m = await apri(testo); } catch (e) { return window.CassaBridge.lanRispondi(rid, 'no'); }          // chi non ha la chiave non ottiene niente
+    var m, kv = null, i; if (window.Locale && Locale.server() && testo.charAt(0) === '{') { var cp; try { cp = await Locale.coppia(testo); } catch (e) { cp = null; } return window.CassaBridge.lanRispondi(rid, cp || 'no'); } if (!attiva()) return;
+    try { m = await apri(testo); } catch (e) { for (i = 0; i < VECCHIE.length && !m; i++) try { kv = await altraChiave(VECCHIE[i]); m = await apri(testo, kv); if (!uno(m.da)) m = null; } catch (e2) { m = null; } if (!m) return window.CassaBridge.lanRispondi(rid, 'no'); }          // chi non ha la chiave non ottiene niente
+    if (m.op === 'db' || m.op === 'pezzo' || m.op === 'pro') { var rl = { id: m.id }; try { var dl = uno(m.da); if (dl && m.ip && m.ip !== dl.ip) { dl.ip = m.ip; dl.porta = m.porta; salvaLocale(K, JSON.stringify(S)); } rl.r = window.Locale ? await Locale.arriva(m.op, m.d, m.da) : undefined; if (rl.r === undefined) { rl.r = null; rl.errore = 'Questo dispositivo non è la cassa principale'; rl.codice = 'NO'; } } catch (e) { rl.errore = e.message || String(e); rl.codice = e.codice || 'ERR'; } if (kv) rl.chiave = S.chiave; return window.CassaBridge.lanRispondi(rid, await chiudi(rl, kv)); }
     var r = { id: m.id }, ora = Date.now(), k; for (k in visti) if (ora - visti[k].t > 600000) delete visti[k];
     if (visti[m.id]) r = await visti[m.id].r;                                                       // stessa richiesta ripetuta: stessa risposta
     else {
       var d = uno(m.da); if (d && m.ip && (d.ip !== m.ip || d.porta !== m.porta)) { d.ip = m.ip; d.porta = m.porta; salvaLocale(K, JSON.stringify(S)); }
       visti[m.id] = { t: ora, r: (async function () { try { if (m.op === 'ciao') r.r = { nome: (uno(MIO) || {}).nome, cassa: !!gestore }; else if (!gestore) throw Object.assign(new Error('Su quel dispositivo la cassa non è aperta'), { codice: 'NO' }); else r.r = await gestore(m.op, m.d, m.da); } catch (e) { r.errore = e.message || String(e); r.codice = e.codice || e.code || 'ERR'; } if (r.r === undefined) r.r = null; return r; })() }; r = await visti[m.id].r;
     }
-    window.CassaBridge.lanRispondi(rid, await chiudi(r));
+    window.CassaBridge.lanRispondi(rid, await chiudi(r, kv));
   };
 
   /* A ogni accesso: dove sono, e dove sono gli altri */
@@ -83,5 +93,6 @@ var Lan = (function () {
     dove.onchange = function (ev) { var x = ev.target; if (x.dataset.f) conBlocco(null, async function () { try { tieni(await rpc('dispositivo_fiscale', { p_id: x.dataset.f, p_fiscale: x.value || null })); avviso(uno(x.dataset.f).nome + ' stampa su ' + x.options[x.selectedIndex].text + '. Vale entro cinque minuti, o riaprendo la cassa.'); } finally { dis(); } }); };
     if (ponte()) stato().then(dis, function () { /* resta l'ultimo */ });
   }
-  return { mio: MIO, ponte: ponte, attiva: attiva, presenta: presenta, stato: stato, manda: manda, altri: altri, uno: uno, posto: posto, elenco: elenco, finestraNome: finestraNome, finestraTipo: finestraTipo, palmare: palmare, fa: fa, piccolo: piccolo, gestisci: function (f) { gestore = f; }, nome: function (id) { return (uno(id || MIO) || {}).nome || 'dispositivo'; }, dispositivi: function () { return S.dispositivi; }, vedi: function (l) { S.dispositivi = l; } };
+  function entra(k, l) { S = { chiave: k, dispositivi: l || S.dispositivi }; salvaLocale(K, JSON.stringify(S)); }
+  return { mandaA: mandaA, grezzo: grezzo, entra: entra, salva: salva, chiave: function (k) { if (S.chiave !== k) { cambiata(k); entra(k); } }, mio: MIO, ponte: ponte, attiva: attiva, presenta: presenta, stato: stato, manda: manda, altri: altri, uno: uno, posto: posto, elenco: elenco, finestraNome: finestraNome, finestraTipo: finestraTipo, palmare: palmare, fa: fa, piccolo: piccolo, gestisci: function (f) { gestore = f; }, nome: function (id) { return (uno(id || MIO) || {}).nome || 'dispositivo'; }, dispositivi: function () { return S.dispositivi; }, vedi: function (l) { S.dispositivi = l; } };
 })();

@@ -1,6 +1,11 @@
-/* Renko Card 2.13.0 - funzioni comuni */
-var VERSIONE = '2.13.0';
+/* Renko Card 3.0.0 - funzioni comuni */
+var VERSIONE = '3.0.0';
 var sb = null;
+/* Dopo il passaggio dalla versione standalone l'app apre il sito la prima volta con il collegamento e il nome di questo dispositivo */
+(function () {
+  var m = /^#renko=([A-Za-z0-9_-]+)$/.exec(location.hash); if (!m) return; history.replaceState(null, '', location.pathname + location.search); if (!window.CassaBridge || (window.RENKO_CONFIG || {}).locale) return;
+  try { var d = JSON.parse(decodeURIComponent(escape(atob(m[1].replace(/-/g, '+').replace(/_/g, '/'))))), c = window.RENKO_CONFIG || {}; if (/^https?:\/\/[^\s/]+$/.test(d.url || '') && (c.url !== d.url || c.key !== d.key)) localStorage.setItem('renko_card_supabase', JSON.stringify({ url: d.url, key: d.key })); if (/^[0-9a-f-]{36}$/.test(d.disp || '')) localStorage.setItem('renko_dispositivo', d.disp); } catch (e) { /* si collega a mano */ }
+})();
 function $(s, r) { return (r || document).querySelector(s); }
 function $$(s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); }
 function esc(v) { return String(v === null || v === undefined ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -87,7 +92,7 @@ function chiaveSegreta(k) {
   try { return JSON.parse(atob(k.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).role === 'service_role'; } catch (e) { return false; }
 }
 function collegamentoAttuale() {
-  var c = window.RENKO_CONFIG || {}, l = null;
+  var c = window.RENKO_CONFIG || {}, l = null; if (c.locale) return { url: c.url, key: c.key };
   try { l = JSON.parse(leggiLocale('renko_card_supabase') || 'null'); } catch (e) { l = null; }
   return l && l.url ? l : { url: c.url || '', key: c.key || '' };
 }
@@ -108,9 +113,11 @@ function finestraCollegamento() {
   }
 }
 /* Una richiesta puo' restare appesa senza errore (Wi-Fi che cambia, tablet che risparmia energia). Le letture si ripetono dopo 5 secondi, il resto si chiude a 25 */
+function rete(u, o) { return window.Locale && Locale.attivo() ? Locale.fetch(u, o) : fetch(u, o); }
 function conLimite(u, o) {
   var via = String(u && u.url || u), legge = (!o.method || o.method === 'GET') && via.indexOf('/rest/v1/') >= 0 || /\/rpc\/(staff_conto|staff_ricarica|staff_cerca_clienti|mio_profilo|mio_ruolo|tavolo_tieni)$/.test(via);
-  function prova(ms) { var a = new AbortController(), t = setTimeout(function () { a.abort(); }, ms), m = {}; for (var j in o) m[j] = o[j]; m.signal = a.signal; return fetch(u, m).finally(function () { clearTimeout(t); }); }
+  if (window.Locale && Locale.server()) { var q = Object.assign({}, o); return Locale.fetch(u, q); }
+  function prova(ms) { var a = new AbortController(), t = setTimeout(function () { a.abort(); }, ms), m = {}; for (var j in o) m[j] = o[j]; m.signal = a.signal; return rete(u, m).finally(function () { clearTimeout(t); }); }
   if (/\/rpc\/(backup_|ripristino_|importa_)/.test(via)) return prova(300000);
   return legge ? prova(5000).catch(function () { return prova(7000); }) : prova(25000);
 }
@@ -120,11 +127,12 @@ function avvia(opzioni, conOperatore) {
   if (conOperatore) {
     /* Una sola pagina usa l'accesso: il blocco condiviso del browser non serve, e su certi tablet resta chiuso finche' non si riapre l'app */
     opzioni.auth = Object.assign({ lock: function (nome, attesa, f) { return f(); } }, opzioni.auth || {});
-    opzioni.global = { fetch: function (u, o) { var g = conOperatore === true && leggiLocale('renko_operatore'), di = leggiLocale('renko_dispositivo'); if ((g || di) && String(u && u.url || u).indexOf('/rest/v1/') >= 0) { var h = new Headers(o && o.headers || {}), n = {}; for (var k in o) n[k] = o[k]; if (g) h.set('x-operatore', g); if (di) h.set('x-dispositivo', di); n.headers = h; o = n; } if (window.Rete && !(o && o.signal) && window.AbortController) { return conLimite(u, o || {}); } return fetch(u, o); } };
-  }
+    opzioni.global = { fetch: function (u, o) { var g = conOperatore === true && leggiLocale('renko_operatore'), di = leggiLocale('renko_dispositivo'); if ((g || di) && String(u && u.url || u).indexOf('/rest/v1/') >= 0) { var h = new Headers(o && o.headers || {}), n = {}; for (var k in o) n[k] = o[k]; if (g) h.set('x-operatore', g); if (di) h.set('x-dispositivo', di); n.headers = h; o = n; } if (window.Rete && !(o && o.signal) && window.AbortController) { return conLimite(u, o || {}); } return rete(u, o); } };
+  } else if (window.Locale && Locale.attivo()) opzioni.global = { fetch: rete };
   var c = collegamentoAttuale();
   $$('[data-collega]').forEach(function (b) { b.onclick = finestraCollegamento; });
   $$('[data-versione]').forEach(function (b) { b.textContent = 'v' + VERSIONE; });
+  if (window.RENKO_CONFIG && window.RENKO_CONFIG.locale && !Locale.attivo()) return false;
   if (!c.url || !c.key) { finestraCollegamento(); return false; }
   sb = RenkoLib.createClient(c.url, c.key, opzioni || {}); return true;
 }
@@ -150,14 +158,14 @@ function testoSu(c) { var n = parseInt(c.slice(1), 16); return (0.299 * (n >> 16
 /* Accesso per il personale (admin e cassa) */
 function moduloAccesso(dove, titolo, conCrea, poi) {
   dove.innerHTML = '<form class="scheda accesso"><h1>' + esc(titolo) + '</h1><label>Email<input name="e" type="email" autocomplete="username" required></label><label>Password<input name="p" type="password" autocomplete="current-password" required minlength="8"></label>' +
-    '<button class="btn largo">Entra</button>' + (conCrea ? '<button type="button" class="testo" data-crea>Crea account</button>' : '') + '<button type="button" class="testo" data-coll>⚙ Collegamento Supabase</button></form>';
-  var f = $('form', dove); $('[data-coll]', f).onclick = finestraCollegamento;
+    '<button class="btn largo">Entra</button>' + (conCrea ? '<button type="button" class="testo" data-crea>Crea account</button>' : '') + (window.Locale && Locale.attivo() ? Locale.server() ? '<button type="button" class="testo" data-coll>Password dimenticata?</button>' : '<button type="button" class="testo" data-coll>⚙ Cassa principale</button>' : '<button type="button" class="testo" data-coll>⚙ Collegamento Supabase</button>') + '</form>';
+  var f = $('form', dove); $('[data-coll]', f).onclick = window.Locale && Locale.attivo() ? Locale.server() ? Locale.finestraRecupero : Locale.finestraIp : finestraCollegamento;
   f.onsubmit = function (ev) { ev.preventDefault(); conBlocco($('.btn', f), async function () { await ok(sb.auth.signInWithPassword({ email: f.e.value.trim(), password: f.p.value })); poi(); }); };
   if (conCrea) $('[data-crea]', f).onclick = function () {
     if (!f.reportValidity()) return;
     conBlocco(this, async function () {
       await ok(sb.auth.signUp({ email: f.e.value.trim(), password: f.p.value, options: { emailRedirectTo: location.href.split(/[?#]/)[0] } }));
-      avviso('Account creato: conferma la mail, poi fatti abilitare dall’amministratore.');
+      avviso(window.Locale && Locale.attivo() ? 'Account creato: adesso l’amministratore lo abilita in Impostazioni, Accessi dei dispositivi.' : 'Account creato: conferma la mail, poi fatti abilitare dall’amministratore.');
     });
   };
 }

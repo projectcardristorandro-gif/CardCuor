@@ -12,9 +12,10 @@ var Backup = (function () {
     var a = document.createElement('a'), l = URL.createObjectURL(new Blob([u], { type: tipo })); a.href = l; a.download = nome; a.click(); setTimeout(function () { URL.revokeObjectURL(l); }, 60000);
   }
   /* passo(fatti, tutti) per la barra. auto = nome diverso, cosi' l'app cancella solo i vecchi automatici */
-  async function crea(passo, auto) {
-    await libro('zip.js'); var m = await rpc('backup_prepara'), tab = {}, tot = m.tabelle.reduce(function (n, t) { return n + t.pezzi; }, 0), fatti = 0;
-    for (var i = 0; i < m.tabelle.length; i++) { var t = m.tabelle[i], righe = []; for (var p = 0; p < t.pezzi; p++) { righe = righe.concat(await rpc('backup_pezzo', { p_lavoro: m.lavoro, p_tabella: t.t, p_n: p })); if (passo) passo(++fatti, tot); } if (righe.length !== t.righe) throw new Error('Backup incompleto: riprova'); tab[t.t] = righe; }
+  /* R = a chi chiedere: di solito il proprio database, il cloud quando si passa alla versione Pro */
+  async function crea(passo, auto, R) {
+    R = R || rpc; await libro('zip.js'); var m = await R('backup_prepara'), tab = {}, tot = m.tabelle.reduce(function (n, t) { return n + t.pezzi; }, 0), fatti = 0;
+    for (var i = 0; i < m.tabelle.length; i++) { var t = m.tabelle[i], righe = []; for (var p = 0; p < t.pezzi; p++) { righe = righe.concat(await R('backup_pezzo', { p_lavoro: m.lavoro, p_tabella: t.t, p_n: p })); if (passo) passo(++fatti, tot); } if (righe.length !== t.righe) throw new Error('Backup incompleto: riprova'); tab[t.t] = righe; }
     var j = JSON.stringify({ renko: 'backup', versione: VERSIONE, creato_il: m.creato_il, negozio: m.negozio, tabelle: tab }), u = fflate.gzipSync(new TextEncoder().encode(j), { level: 6 });
     return { lavoro: m.lavoro, nome: 'renko-card-' + (auto ? 'auto' : 'backup') + '-' + ora(new Date()) + '.json.gz', dati: u, tabelle: tab };
   }
@@ -24,9 +25,10 @@ var Backup = (function () {
     if (!d || d.renko !== 'backup' || !d.tabelle || !d.tabelle['public.impostazioni']) throw new Error('Questo file non è un backup di Renko Card'); if (nuova(d.versione)) throw new Error('Il backup è della versione ' + d.versione + ', più nuova di questa (' + VERSIONE + '): prima aggiorna sito e database'); return d;
   }
   function nuova(v) { var a = String(v).split('.').map(Number), b = VERSIONE.split('.').map(Number); return a[0] > b[0] || a[0] === b[0] && a[1] > b[1]; }
-  async function ripristina(d, modo, passo) {
+  async function ripristina(d, modo, passo, R) {
+    R = R || rpc;
     var l = nuovoId(), pezzi = [], k, i; for (k in d.tabelle) { var g = /fatture|chiusure$|tavoli_conti/.test(k) ? 100 : 400; for (i = 0; i * g < d.tabelle[k].length; i++) pezzi.push([k, i, d.tabelle[k].slice(i * g, (i + 1) * g)]); }
-    for (i = 0; i < pezzi.length; i++) { await rpc('ripristino_pezzo', { p_lavoro: l, p_tabella: pezzi[i][0], p_n: pezzi[i][1], p_righe: pezzi[i][2] }); if (passo) passo(i + 1, pezzi.length); } return rpc('ripristino_esegui', { p_lavoro: l, p_modo: modo });
+    for (i = 0; i < pezzi.length; i++) { await R('ripristino_pezzo', { p_lavoro: l, p_tabella: pezzi[i][0], p_n: pezzi[i][1], p_righe: pezzi[i][2] }); if (passo) passo(i + 1, pezzi.length); } return R('ripristino_esegui', { p_lavoro: l, p_modo: modo });
   }
   function conteggi(tab) { return Object.keys(NOMI).filter(function (k) { return (tab['public.' + k] || []).length; }).map(function (k) { return [NOMI[k], tab['public.' + k].length]; }); }
 

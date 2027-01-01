@@ -17,8 +17,8 @@ var Rete = (function () {
 
   /* ---- la rete c'e'? Si chiede al cloud, perche' il Wi-Fi puo' esserci anche senza Internet */
   async function prova() {
-    if (navigator.onLine === false) return false; var c = collegamentoAttuale(), a = new AbortController(), t = setTimeout(function () { a.abort(); }, 4000);
-    try { var r = await fetch(c.url + '/rest/v1/rpc/config_pubblica', { method: 'POST', headers: { apikey: c.key, 'content-type': 'application/json' }, body: '{}', cache: 'no-store', signal: a.signal }), x = await r.text(); if (r.status < 500 && x.charAt(0) === '{') { viva = Date.now(); return true; } return false; } catch (e) { return false; } finally { clearTimeout(t); }
+    if (window.Locale && Locale.server()) { await Locale.prova(); viva = Date.now(); return true; } if (navigator.onLine === false && !(window.Locale && Locale.client())) return false; var c = collegamentoAttuale(), a = new AbortController(), t = setTimeout(function () { a.abort(); }, 4000);
+    try { var r = await rete(c.url + '/rest/v1/rpc/config_pubblica', { method: 'POST', headers: { apikey: c.key, 'content-type': 'application/json' }, body: '{}', cache: 'no-store', signal: a.signal }), x = await r.text(); if (r.status < 500 && x.charAt(0) === '{') { viva = Date.now(); return true; } return false; } catch (e) { return false; } finally { clearTimeout(t); }
   }
   function possibile() { return !!D.cat && !guasto; }
   /* Una richiesta e' fallita: si controlla, e se la rete manca davvero la cassa passa a lavorare da sola */
@@ -95,12 +95,12 @@ var Rete = (function () {
     return inCorso;
   }
   function mostra(invio) {
-    var b = $('#rete'), n = D.coda.length; if (!b) return; b.hidden = !giu && !n; b.className = giu ? '' : 'attesa'; b.textContent = invio ? 'Invio al cloud…' : (giu ? 'Senza rete' + (legato() ? solo ? ', da solo' : ' · con ' + Lan.nome(D.capo) : '') : 'Da inviare') + (n ? ' · ' + n + (n === 1 ? ' vendita' : ' vendite') : '');
+    var b = $('#rete'), n = D.coda.length; if (!b) return; b.hidden = !giu && !n; b.className = giu ? '' : 'attesa'; b.textContent = invio ? 'Invio al cloud…' : (giu ? (window.Locale && Locale.client() ? 'Senza cassa principale' : 'Senza rete') + (legato() ? solo ? ', da solo' : ' · con ' + Lan.nome(D.capo) : '') : 'Da inviare') + (n ? ' · ' + n + (n === 1 ? ' vendita' : ' vendite') : '');
   }
   function dettagli() {
-    finestra(giu ? 'La cassa lavora senza rete' : 'Vendite da inviare', '<p>' + (giu ? 'Puoi battere, incassare, stampare scontrini e comande e usare i tavoli. Le vendite restano su questo dispositivo e partono da sole quando torna la rete.' : 'Queste vendite sono salvate qui e il programma continua a inviarle.') + '</p><ul class="elenco"><li><span>Vendite da inviare</span><b>' + D.coda.length + '</b></li><li><span>Conti da fiscalizzare chiusi qui</span><b>' + D.nf.length + '</b></li><li><span>Tavoli da aggiornare</span><b>' + Object.keys(D.tavoli).length + '</b></li><li><span>Conti sospesi qui</span><b>' + D.sospesi.length + '</b></li></ul>' +
+    var LC = window.Locale && Locale.client(); finestra(giu ? LC ? 'La cassa principale non risponde' : 'La cassa lavora senza rete' : 'Vendite da inviare', '<p>' + (giu ? 'Puoi battere, incassare, stampare scontrini e comande e usare i tavoli. Le vendite restano su questo dispositivo e partono da sole quando torna la rete.' : 'Queste vendite sono salvate qui e il programma continua a inviarle.') + '</p><ul class="elenco"><li><span>Vendite da inviare</span><b>' + D.coda.length + '</b></li><li><span>Conti da fiscalizzare chiusi qui</span><b>' + D.nf.length + '</b></li><li><span>Tavoli da aggiornare</span><b>' + Object.keys(D.tavoli).length + '</b></li><li><span>Conti sospesi qui</span><b>' + D.sospesi.length + '</b></li></ul>' +
       (giu ? '<p class="prova">Senza rete non si possono usare il saldo delle card, le ricariche e gli annulli. </p><p class="prova' + (legato() && solo ? ' ko' : '') + '">' + (!Lan.attiva() ? 'I tavoli aperti adesso non si vedono sugli altri dispositivi finché non torna la rete.' : D.capo === Lan.mio ? 'Questo dispositivo tiene i tavoli per tutti: lascialo acceso.' : solo ? esc(Lan.nome(D.capo)) + ' non risponde nella rete locale: per ora i tuoi tavoli li vedi solo tu. Mi riallineo da solo.' : 'I tavoli sono condivisi con gli altri tramite <b>' + esc(Lan.nome(D.capo)) + '</b>.') + '</p>' : '') + D.coda.filter(function (x) { return x.errore; }).map(function (x) { return '<p class="prova ko">' + esc(x.c.numero) + ', ' + eur(x.c.totale) + ': ' + esc(x.errore) + '</p>'; }).join(''),
-      [{ t: 'Chiudi' }, { t: 'Riprova adesso', c: '', f: async function () { if (giu ? !await torna() : !await inviaCoda()) { avviso('Non ancora: continuo a riprovare da solo.', 'errore'); return false; } } }]);
+      [{ t: 'Chiudi' }].concat(LC ? [{ t: 'Cambia indirizzo', f: function () { setTimeout(Locale.finestraIp, 200); } }] : []).concat([{ t: 'Riprova adesso', c: '', f: async function () { if (giu ? !await torna() : !await inviaCoda()) { avviso('Non ancora: continuo a riprovare da solo.', 'errore'); return false; } } }]));
   }
 
   /* ---- vendite */
