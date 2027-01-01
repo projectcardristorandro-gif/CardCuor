@@ -1,5 +1,5 @@
-/* Renko Card 2.10.1 - funzioni comuni */
-var VERSIONE = '2.10.1';
+/* Renko Card 2.11.0 - funzioni comuni */
+var VERSIONE = '2.11.0';
 var sb = null;
 function $(s, r) { return (r || document).querySelector(s); }
 function $$(s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); }
@@ -143,7 +143,7 @@ function codiceFiscale(imp, f, tipo, id, generale) { if (!f) return generale; va
 async function impDispositivo(imp) { try { var d = await ok(sb.from('dispositivi').select('*').eq('id', leggiLocale('renko_dispositivo') || nuovoId())); if (!d.length || !d[0].fiscale_id) return conFiscale(imp, null); return conFiscale(imp, (await ok(sb.from('fiscali').select('*').eq('id', d[0].fiscale_id)))[0]); } catch (e) { if (e.code) return conFiscale(imp, null); throw e; } }
 function applicaColore(c) {
   if (!/^#[0-9a-f]{6}$/i.test(c || '')) return;
-  document.documentElement.style.setProperty('--marca', c); document.documentElement.style.setProperty('--su-marca', testoSu(c));
+  document.documentElement.style.setProperty('--marca', c); document.documentElement.style.setProperty('--su-marca', testoSu(c)); if (window.Temi) document.documentElement.style.setProperty('--marcaD', Temi.marca(c));
 }
 function scurisci(c, q) { var n = parseInt(String(c).slice(1), 16); return 'rgb(' + [n >> 16, n >> 8 & 255, n & 255].map(function (x) { return Math.round(x * (1 - q)); }).join(',') + ')'; }
 function testoSu(c) { var n = parseInt(c.slice(1), 16); return (0.299 * (n >> 16) + 0.587 * (n >> 8 & 255) + 0.114 * (n & 255)) > 150 ? '#14262b' : '#ffffff'; }
