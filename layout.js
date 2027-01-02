@@ -9,7 +9,7 @@ var Layout = (function () {
     var p = document.createElement('aside'); p.id = 'pannLayout'; p.className = 'pannello'; $('#app').appendChild(p); var zc = document.createElement('div'); zc.id = 'zcMod'; zc.innerHTML = '<div class="zcT"><b>Tasti del conto</b><div class="segmenti" id="zcS"></div></div><div id="zcG"></div>'; $('#app').appendChild(zc);
     $('#zcS').onclick = function (e) { var b = e.target.closest('[data-q]'); if (!b) return; qualeC = b.dataset.q; sel = null; disegna(); pannello(); };
     $('#lAnn').onclick = async function () { if (cambiato && !await chiedi('Lasciare senza salvare?', 'Le modifiche al layout andranno perse.', 'Non salvare', true)) return; esci(); }; $('#lSal').onclick = function () { conBlocco(this, salva); };
-    $('#cat').addEventListener('pointerdown', afferra); $('#sottoCat').addEventListener('pointerdown', afferra); $('#prod').addEventListener('pointerdown', afferraP); $('#tast').addEventListener('pointerdown', afferraZ); $('#zcG').addEventListener('pointerdown', afferraZ); $('#app').addEventListener('click', ferma, true); disegna(); pannello();
+    $('#cat').addEventListener('pointerdown', afferra); $('#sottoCat').addEventListener('pointerdown', afferra); $('#prod').addEventListener('pointerdown', afferraP); $('#tast').addEventListener('pointerdown', afferraZ); $('#zcG').addEventListener('pointerdown', afferraZ); $('#app').addEventListener('click', ferma, true); legami(); disegna(); pannello();
   }
   function esci() { $('#app').classList.remove('modificaLayout'); $('#cat').removeEventListener('pointerdown', afferra); $('#sottoCat').removeEventListener('pointerdown', afferra); $('#prod').removeEventListener('pointerdown', afferraP); $('#tast').removeEventListener('pointerdown', afferraZ); $('#app').removeEventListener('click', ferma, true); $('#barraLayout').remove(); $('#pannLayout').remove(); $('#zcMod').remove(); conBlocco(null, Cassa.ricarica); }
   /* In modifica i tasti non devono vendere */
@@ -24,13 +24,24 @@ var Layout = (function () {
   }
   function lista(tipo) { return tipo === 'c' ? C : P.filter(function (p) { return p.categoria_id === Cassa.categoria(); }); }
   function oggetto() { if (sel && sel.t === 'z') return trovaZ(sel.id); if (sel && sel.t === 'x') return extraDi(sel.id); return sel && (sel.t === 'c' ? C : P).filter(function (x) { return x.id === sel.id; })[0]; }
+  /* Un tasto aggiunto che tocca il bordo destro, da solo o in fila con altri, ci resta legato anche se cambia il numero di colonne */
+  function bordo(l, col) {
+    var su = [], altro = true; while (altro) { altro = false; l.forEach(function (y) { if (su.indexOf(y) >= 0) return; var q = y.c + y.l; if (q >= col || su.some(function (z) { return z.c === q && z.r < y.r + y.a && y.r < z.r + z.a; })) { su.push(y); altro = true; } }); }
+    l.forEach(function (y) { if (su.indexOf(y) >= 0) y.o.dd = Math.max(0, col - y.c - y.l); else delete y.o.dd; });
+  }
+  /* Layout salvati prima della 3.1.1: il legame si ricava da dove stanno adesso i tasti */
+  function legami() {
+    var gp = Cassa.griglie().prod; function voci(l) { return l.map(function (o) { return { o: o, r: o.r, c: o.c, l: o.largh || 1, a: o.alt || 1 }; }); } function col(l, p) { return Math.max.apply(null, [gp].concat(l.map(function (y) { return y.c + y.l; }), Object.keys(p || {}).map(function (k) { return p[k][1] + 1; }))); }
+    Object.keys(L.plu || {}).forEach(function (c) { var d = L.plu[c], v = voci(d.x.concat(L.fissi || [])); if (d.x.length && !d.x.some(function (o) { return 'dd' in o; })) bordo(v, col(v, d.p)); });
+    var f = voci(L.fissi || []); if (f.length && !f.some(function (y) { return 'dd' in y.o; })) bordo(f, col(f));
+  }
   function disegna() {
     Cassa.layout(L); $('#tast').classList.toggle('soloF', !!Z().senza_pag); Cassa.disZona(sel && sel.t === 'z' ? sel.id : -1); disConto(); var g = Cassa.griglie(), c = C.filter(function (x) { return x.id === Cassa.categoria(); })[0], l = lista('p');
     Cassa.disCateg(C, g.cat, true); disPlu(c, l, g.prod);
     $$('#cat button,#sottoCat button,#prod button:not(.libera)').forEach(function (b) { b.insertAdjacentHTML('beforeend', '<i class="maniglia"></i>'); if (sel && (b.dataset.c === sel.id || b.dataset.p === sel.id || b.dataset.x === sel.id)) b.classList.add('scelto'); });
   }
   function disPlu(c, l, col) {
-    var f = $('#prod'), g = Cassa.paginaPlu(c.id, l, col), n = Math.max(g.righe + 1, Math.floor((f.clientHeight - 16) / ((Number(L.prod_alt) || 96) + Temi.passo().y))), h = ''; f.style.gridTemplateColumns = 'repeat(' + g.col + ',minmax(0,1fr))';
+    var f = $('#prod'), g = Cassa.paginaPlu(c.id, l, col), n0 = bordo(g.v.filter(function (y) { if (y.x && typeof y.o.dd === 'number' && y.r === y.o.r) y.o.c = y.c; return y.x && y.r === y.o.r && y.c === y.o.c; }), g.col), n = Math.max(g.righe + 1, Math.floor((f.clientHeight - 16) / ((Number(L.prod_alt) || 96) + Temi.passo().y))), h = ''; f.style.gridTemplateColumns = 'repeat(' + g.col + ',minmax(0,1fr))';
     g.v.forEach(function (y) { h += y.x ? Cassa.tastoExtra(y.o, g.col, y, true) : Cassa.tastoProd(y.o, c, g.col, y); });
     for (var r = 0; r < n; r++) for (var k = 0; k < g.col; k++) if (g.entra(r, k, 1, 1)) h += '<button type="button" class="libera" data-pv="' + r + '_' + k + '" aria-label="Casella vuota: aggiungi un tasto" style="grid-area:' + (r + 1) + '/' + (k + 1) + '">+</button>'; f.innerHTML = h;
   }
@@ -122,13 +133,13 @@ var Layout = (function () {
   function G() {
     var c = Cassa.categoria(), v = pg().v; if (!L.plu) L.plu = {}; var d = L.plu[c] || (L.plu[c] = { p: {}, x: [] }); d.p = {}; v.forEach(function (y) { if (!y.x) d.p[y.o.id] = [y.r, y.c]; else { y.o.r = y.r; y.o.c = y.c; } }); cambiato = true; Cassa.layout(L); return d;
   }
-  function sulPosto(o, r, c) { var d = L.plu[Cassa.categoria()]; if (o.k) { o.r = r; o.c = c; } else d.p[o.id] = [r, c]; }
+  function sulPosto(o, r, c) { var d = L.plu[Cassa.categoria()]; if (o.k) { o.r = r; o.c = c; delete o.dd; } else d.p[o.id] = [r, c]; }
   function qui(o) { var q = o.k ? [o.r, o.c] : L.plu[Cassa.categoria()].p[o.id]; return { r: q[0], c: q[1], l: o.largh || 1, a: o.alt || 1 }; }
   function sopra(a, b) { return a.r < b.r + b.a && b.r < a.r + a.a && a.c < b.c + b.l && b.c < a.c + a.l; }
   function altri(o) { return extraQui().concat(lista('p')).filter(function (y) { return y !== o; }); }
   /* Mette un tasto in una casella: chi c'era prende il posto lasciato libero, se ci sta, altrimenti la casella vuota piu' vicina */
-  function posa(o, r, c, col) {
-    G(); var prima = qui(o); sulPosto(o, r, c); var io = qui(o), spostati = altri(o).filter(function (y) { return sopra(qui(y), io); }), fermi = altri(o).filter(function (y) { return spostati.indexOf(y) < 0; });
+  function posa(o, r, c, col, gia) {      // gia: i posti sono stati fissati prima di cambiare la misura del tasto
+    if (!gia) G(); var prima = qui(o); sulPosto(o, r, c); var io = qui(o), spostati = altri(o).filter(function (y) { return sopra(qui(y), io); }), fermi = altri(o).filter(function (y) { return spostati.indexOf(y) < 0; });
     spostati.forEach(function (y) {
       var q = qui(y); function libera(r1, c1) { var n = { r: r1, c: c1, l: q.l, a: q.a }; return c1 + q.l <= col && !sopra(n, io) && !fermi.some(function (z) { return sopra(qui(z), n); }); }
       var best = null; if (libera(prima.r, prima.c)) best = { r: prima.r, c: prima.c }; else for (var r2 = Math.max(0, q.r - 12); r2 < q.r + 40; r2++) for (var c2 = 0; c2 < col; c2++) { var dist = Math.abs(r2 - q.r) * 1.5 + Math.abs(c2 - q.c); if ((!best || dist < best.d) && libera(r2, c2)) best = { r: r2, c: c2, d: dist }; }
@@ -156,7 +167,7 @@ var Layout = (function () {
       var dx = m.clientX - x0, dy = m.clientY - y0; if (!mosso && Math.abs(dx) + Math.abs(dy) < 7) return; if (!mosso) { mosso = true; G(); foto = JSON.stringify(L.plu[Cassa.categoria()].p) + '\n' + JSON.stringify(extraQui().map(function (y) { return [y.k, y.r, y.c]; })); }
       if (ridim) {
         var k = casella({ x: 0, y: 0 }, col, 1), io = qui(x), nl = Math.max(1, Math.min(6, col - io.c, Math.round((cubo.width + dx + Temi.passo().x) / k.w))), na = Math.max(1, Math.min(6, Math.round((cubo.height + dy + Temi.passo().y) / k.h))); if (nl === (x.largh || 1) && na === (x.alt || 1)) return;
-        var d = L.plu[Cassa.categoria()], f = foto.split('\n'); d.p = JSON.parse(f[0]); JSON.parse(f[1]).forEach(function (z) { var y = extraDi(z[0]); y.r = z[1]; y.c = z[2]; }); x.largh = nl; x.alt = na; io = qui(x); posa(x, io.r, io.c, col); anima(disegna); return;
+        var d = L.plu[Cassa.categoria()], f = foto.split('\n'); d.p = JSON.parse(f[0]); JSON.parse(f[1]).forEach(function (z) { var y = extraDi(z[0]); y.r = z[1]; y.c = z[2]; delete y.dd; }); x.largh = nl; x.alt = na; io = qui(x); posa(x, io.r, io.c, col, true); anima(disegna); return;
       }
       if (!ombra) { ombra = solleva(el, cubo); el.classList.add('segnaposto'); } ombra.style.transform = 'translate(' + dx + 'px,' + dy + 'px) scale(1.05)'; $$('#tast .arrivo,#zcMod .arrivo').forEach(function (b) { b.classList.remove('arrivo'); });
       zona = null; arrivo = null; if (suProd(m)) { var b = $('#prod').getBoundingClientRect(); if (m.clientY > b.bottom - 34) $('#prod').scrollTop += 14; else if (m.clientY < b.top + 26) $('#prod').scrollTop -= 14; arrivo = casella({ x: cubo.left + dx, y: cubo.top + dy }, col, l0); }
@@ -201,8 +212,8 @@ var Layout = (function () {
       if (sel && sel.t === 'z' && (b.dataset.n === 'largh' || b.dataset.n === 'alt')) { var dl = Number(b.dataset.d), la = b.dataset.n === 'largh'; misura(x, (x.largh || 1) + (la ? dl : 0), (x.alt || 1) + (la ? 0 : dl)); disegna(); pannello(); return; }
       if (/^[zbc]_(col|rig)$/.test(b.dataset.n || '')) { misuraZ(b.dataset.n, Number(b.dataset.d)); disegna(); pannello(); return; } if (b.dataset.v && b.parentNode.dataset.seg === 'z_su') { Z().su_chiusa = b.dataset.v === 'true'; disegna(); pannello(); return; } if (b.dataset.v && b.parentNode.dataset.seg === 'z_pag') { Z().senza_pag = b.dataset.v === 'true'; disegna(); pannello(); return; }
       if (b.dataset.v) { var n = b.parentNode.dataset.seg; L[n] = b.dataset.v === 'true' ? true : b.dataset.v === 'false' ? false : b.dataset.v; if (n === 'cat_pos') delete L.cat_col; if (n === 'tast_pos') { Cassa.layout(L); Cassa.disTast(); } if (L.tavolozza === 'miei') delete L.tavolozza; if (n === 'tema') { delete L.angoli; delete L.ombre; delete L.sfum; } }
-      else { var d = Number(b.dataset.d), k = b.dataset.n, M = { spazio: [0, 16, 1, 4], testo_dim: [10, 60, 2, 18], largh: [1, 6, 1, 1], alt: [1, 6, 1, 1], cat_largh: [110, 460, 20, 158], cat_col: [1, 10, 1, lato ? 1 : Cassa.griglie().cat], cat_alt: [44, 200, 8, 64], prod_col: [1, 12, 1, Cassa.griglie().prod], prod_alt: [56, 240, 8, 96] }[k], o = x && k in { testo_dim: 1, largh: 1, alt: 1 } ? x : L; if (k === 'cat_col' && lato) M[1] = 4; if (k === 'cat_largh') Barre.togli('cat'); o[k] = Math.max(M[0], Math.min(M[1], (k === 'spazio' ? Temi.spazio(L) : Number(o[k]) || M[3]) + d * M[2])); if (k === 'prod_col' && L.plu) { var serve = 0; Object.keys(L.plu).forEach(function (c) { var q = L.plu[c]; P.forEach(function (y) { if (q.p[y.id] && y.categoria_id === c) serve = Math.max(serve, q.p[y.id][1] + (y.largh || 1)); }); q.x.forEach(function (y) { serve = Math.max(serve, y.c + (y.largh || 1)); }); }); if (L.prod_col < serve) { L.prod_col = serve; avviso('Ci sono tasti fino alla colonna ' + serve + ': spostali prima di toglierla.', 'errore'); } }
-        if (x && (sel.t === 'p' || sel.t === 'x') && (k === 'largh' || k === 'alt') && L.plu && L.plu[Cassa.categoria()]) { var cq = pg().col, qx = qui(x); if (qx.c + qx.l > cq) sulPosto(x, qx.r, Math.max(0, cq - qx.l)); qx = qui(x); posa(x, qx.r, qx.c, cq); } }
+      else { var d = Number(b.dataset.d), k = b.dataset.n, M = { spazio: [0, 16, 1, 4], testo_dim: [10, 60, 2, 18], largh: [1, 6, 1, 1], alt: [1, 6, 1, 1], cat_largh: [110, 460, 20, 158], cat_col: [1, 10, 1, lato ? 1 : Cassa.griglie().cat], cat_alt: [44, 200, 8, 64], prod_col: [1, 12, 1, Cassa.griglie().prod], prod_alt: [56, 240, 8, 96] }[k], o = x && k in { testo_dim: 1, largh: 1, alt: 1 } ? x : L; if (k === 'cat_col' && lato) M[1] = 4; if (k === 'cat_largh') Barre.togli('cat'); var cqG = 0; if (x && (sel.t === 'p' || sel.t === 'x') && (k === 'largh' || k === 'alt') && L.plu && L.plu[Cassa.categoria()]) { G(); cqG = pg().col; } o[k] = Math.max(M[0], Math.min(M[1], (k === 'spazio' ? Temi.spazio(L) : Number(o[k]) || M[3]) + d * M[2])); if (k === 'prod_col' && L.plu) { var serve = 0; Object.keys(L.plu).forEach(function (c) { var q = L.plu[c]; P.forEach(function (y) { if (q.p[y.id] && y.categoria_id === c) serve = Math.max(serve, q.p[y.id][1] + (y.largh || 1)); }); q.x.forEach(function (y) { serve = Math.max(serve, (typeof y.dd === 'number' ? y.dd : y.c) + (y.largh || 1)); }); }); if (L.prod_col < serve) { L.prod_col = serve; avviso('Ci sono tasti fino alla colonna ' + serve + ': spostali prima di toglierla.', 'errore'); } }
+        if (x && (sel.t === 'p' || sel.t === 'x') && (k === 'largh' || k === 'alt') && L.plu && L.plu[Cassa.categoria()]) { var cq = cqG, qx = qui(x); if (qx.c + qx.l > cq) sulPosto(x, qx.r, Math.max(0, cq - qx.l)); qx = qui(x); posa(x, qx.r, qx.c, cq, true); } }
       anima(disegna); pannello();
     };
   }

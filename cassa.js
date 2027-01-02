@@ -116,28 +116,37 @@
   function disegna() { disTast(); disCat(); disProd(); disConto(); }
   /* I tasti: stessa funzione anche per la modifica del layout */
   function colonne(dove, fisse, minima) { return Math.max(1, Number(fisse) || Math.floor((dove.clientWidth - 14) / minima)); }
+  /* Su tasti stretti la scritta si rimpicciolisce quanto basta perche' la parola piu' lunga non si spezzi; se la grandezza e' stata scelta a mano resta quella */
+  var cellaP = 0, cellaC = 0;
+  function strette() { $('#prod').classList.toggle('strette', !!cellaP && cellaP < 100); $('#cat').classList.toggle('strette', !!cellaC && cellaC < 100); }
+  function corpo(x, n, w) { if (x.testo_dim || !w) return ''; var lunga = String(n || '').split(/\s+/).reduce(function (m, y) { return Math.max(m, y.length); }, 1), f = Math.floor((w * (x.largh || 1) - (w < 100 ? 17 : 24)) / (lunga * 0.57)); return f < 15 ? 'font-size:' + Math.max(10, f) + 'px;line-height:1.12;' : ''; }
   function stileTasto(x, k, col, pos) { return esc(Temi.vari(k, x.testo_colore)) + (x.testo_dim ? 'font-size:' + Number(x.testo_dim) + 'px;' : '') + 'grid-column:' + (pos ? pos.c + 1 + '/' : '') + 'span ' + Math.min(x.largh || 1, col) + ';grid-row:' + (pos ? pos.r + 1 + '/' : '') + 'span ' + (x.alt || 1); }
-  function tastoCat(c, col, scelta) { return '<button class="ts" data-c="' + c.id + '" aria-pressed="' + (scelta === undefined ? c.id === catSel : scelta) + '" style="' + stileTasto(c, Temi.tinta(c, cate, layout), col) + '"><span class="scr">' + esc(c.scritta || c.nome) + '</span></button>'; }
-  function tastoProd(p, c, col, pos) { return '<button class="ts" data-p="' + p.id + '" style="' + stileTasto(p, p.colore || Temi.tinta(c, cate, layout), col, pos) + '"><span class="scr">' + esc(p.scritta || p.nome) + '</span><span class="prz">' + (p.prezzo_libero ? 'Prezzo libero' : eur(p.prezzo)) + '</span></button>'; }
+  function tastoCat(c, col, scelta) { return '<button class="ts" data-c="' + c.id + '" aria-pressed="' + (scelta === undefined ? c.id === catSel : scelta) + '" style="' + corpo(c, c.scritta || c.nome, scelta === undefined && col === 6 ? 0 : cellaC) + stileTasto(c, Temi.tinta(c, cate, layout), col) + '"><span class="scr">' + esc(c.scritta || c.nome) + '</span></button>'; }
+  function tastoProd(p, c, col, pos) { return '<button class="ts" data-p="' + p.id + '" style="' + corpo(p, p.scritta || p.nome, cellaP) + stileTasto(p, p.colore || Temi.tinta(c, cate, layout), col, pos) + '"><span class="scr">' + esc(p.scritta || p.nome) + '</span><span class="prz">' + (p.prezzo_libero ? 'Prezzo libero' : eur(p.prezzo)) + '</span></button>'; }
   /* Pagamento, funzione o sala messi in mezzo ai prodotti */
-  function tastoExtra(x, col, pos, mod) { var d = datiZona(x); if (!d && !mod) return ''; return '<button data-x="' + x.k + '" class="extra ts" style="' + stileTasto(x, x.colore || (d ? d.colore : '#8a9a9f'), col, pos) + '"><span class="scr">' + esc(x.scritta || (d ? d.nome : 'Non più disponibile')) + '</span></button>'; }
+  function tastoExtra(x, col, pos, mod) { var d = datiZona(x); if (!d && !mod) return ''; return '<button data-x="' + x.k + '" class="extra ts" style="' + corpo(x, x.scritta || (d ? d.nome : ''), cellaP) + stileTasto(x, x.colore || (d ? d.colore : '#8a9a9f'), col, pos) + '"><span class="scr">' + esc(x.scritta || (d ? d.nome : 'Non più disponibile')) + '</span></button>'; }
   /* Pagina di una categoria con un posto preciso per ogni tasto: layout.plu[categoria] = { p: { prodotto: [fila, colonna] }, x: [tasti aggiunti] }.
      Finche' nessuno la sistema i prodotti restano in fila; un prodotto creato dopo prende la prima casella libera.
-     layout.fissi = tasti aggiunti che stanno su tutte le pagine, sempre nella stessa casella: chi la occupava prende la prima libera */
+     layout.fissi = tasti aggiunti che stanno su tutte le pagine, sempre nella stessa casella: chi la occupava prende la prima libera.
+     Un tasto aggiunto con "dd" e' legato al bordo destro: dd = caselle che lo separano dal bordo, cosi' resta li' quando le colonne aumentano o diminuiscono.
+     Le caselle sono le stesse di Modifica layout su ogni schermo: solo sul telefono i tasti vanno in fila */
   function fissi() { return layout.fissi || []; }
   function paginaPlu(id, l, col) {
     var d = layout.plu && layout.plu[id], v = [], occ = {}, da = 0, righe = 0;
-    var x = d ? d.x : [], F = fissi(), messi = {}; if (d) l.forEach(function (o) { var q = d.p[o.id]; if (q) col = Math.max(col, q[1] + (o.largh || 1)); }); x.concat(F).forEach(function (o) { col = Math.max(col, o.c + (o.largh || 1)); });
+    var x = d ? d.x : [], F = fissi(), messi = {}, largo = $('#prod').clientWidth - 21, tetto = PALM || window.innerWidth <= 640 ? 99 : Math.max(2, Math.min(Number(layout.prod_col) || 99, Math.floor(largo / 56)));
+    function ancora(o) { return typeof o.dd === 'number'; } function colDi(o) { return ancora(o) ? Math.max(0, col - o.dd - Math.min(o.largh || 1, col)) : Math.max(0, Math.min(o.c, col - (o.largh || 1))); }
+    if (d) l.forEach(function (o) { var q = d.p[o.id]; if (q) col = Math.max(col, q[1] + (o.largh || 1)); }); x.concat(F).forEach(function (o) { col = Math.max(col, o.c + (o.largh || 1)); }); col = Math.min(col, tetto); cellaP = PALM ? 0 : largo / col; strette();
     function entra(r, c, w, h) { if (c + w > col) return false; for (var y = r; y < r + h; y++) for (var z = c; z < c + w; z++) if (occ[y + '_' + z]) return false; return true; }
     function metti(o, x, r, c) { var w = Math.min(o.largh || 1, col), h = o.alt || 1; for (var y = r; y < r + h; y++) for (var z = c; z < c + w; z++) occ[y + '_' + z] = 1; righe = Math.max(righe, r + h); v.push({ o: o, x: x, r: r, c: c, l: w, a: h }); }
-    F.forEach(function (o) { metti(o, true, o.r, o.c); }); function prova(o, ex, r, c) { if (F.length && !entra(r, c, Math.min(o.largh || 1, col), o.alt || 1)) return; messi[ex ? o.k : o.id] = 1; metti(o, ex, r, c); }
-    if (d) { x.forEach(function (o) { prova(o, true, o.r, o.c); }); l.forEach(function (o) { var q = d.p[o.id]; if (q) prova(o, false, q[0], q[1]); }); }
-    x.concat(l).forEach(function (o) { var ex = !!o.k; if (messi[ex ? o.k : o.id]) return; var n = da, w = Math.min(o.largh || 1, col); while (!entra(Math.floor(n / col), n % col, w, o.alt || 1)) n++; metti(o, ex, Math.floor(n / col), n % col); if (!d) da = n + w; });
+    function prova(o, ex, r, c) { if (!entra(r, c, Math.min(o.largh || 1, col), o.alt || 1)) return; messi[ex ? o.k : o.id] = 1; metti(o, ex, r, c); }
+    F.concat(x).forEach(function (o) { prova(o, true, o.r, colDi(o)); });
+    if (d) { l.forEach(function (o) { var q = d.p[o.id]; if (q) prova(o, false, q[0], q[1]); }); }
+    F.concat(x, l).forEach(function (o) { var ex = !!o.k; if (messi[ex ? o.k : o.id]) return; var n = da, w = Math.min(o.largh || 1, col); while (!entra(Math.floor(n / col), n % col, w, o.alt || 1)) n++; metti(o, ex, Math.floor(n / col), n % col); if (!d) da = n + w; });
     v.sort(function (a, b) { return a.r - b.r || a.c - b.c; }); return { v: v, col: col, righe: righe, entra: entra };
   }
   function griglie() {
     var a = $('#cat'), b = $('#prod'), lato = layout.cat_pos !== 'su' && layout.cat_pos !== 'giu', ca = lato ? Number(layout.cat_col) || 1 : colonne(a, layout.cat_col, 140), cb = colonne(b, layout.prod_col, 138);
-    a.style.gridTemplateColumns = 'repeat(' + ca + ',minmax(0,1fr))'; b.style.gridTemplateColumns = 'repeat(' + cb + ',minmax(0,1fr))'; return { cat: ca, prod: cb };
+    a.style.gridTemplateColumns = 'repeat(' + ca + ',minmax(0,1fr))'; b.style.gridTemplateColumns = 'repeat(' + cb + ',minmax(0,1fr))'; cellaP = PALM ? 0 : (b.clientWidth - 21) / cb; cellaC = PALM || window.innerWidth <= 640 ? 0 : (a.clientWidth - 17) / ca; strette(); return { cat: ca, prod: cb };
   }
   function applicaLayout() {
     var a = $('#app'), l = layout; a.classList.remove('cat-su', 'cat-giu', 'cat-dx'); if (l.cat_pos && l.cat_pos !== 'sx') a.classList.add('cat-' + l.cat_pos); a.classList.toggle('testo-centro', !!l.centro); a.classList.toggle('senza-prezzo', !!l.senza_prezzo);
@@ -160,7 +169,7 @@
       $('#prod').innerHTML = l.length ? l.map(function (p) { return tastoProd(Object.assign({}, p, { largh: 1, alt: 1, testo_dim: null }), c, 1); }).join('') : '<p class="vuoto">Nessun prodotto in questa categoria.</p>'; return segniPalm();
     }
     if (layout.plu && layout.plu[catSel] || fissi().length) {
-      var pg = paginaPlu(catSel, l, g.prod), f = $('#prod'), larga = (f.clientWidth - 10) / pg.col >= 84;      // schermo stretto: stesso ordine, ma uno dopo l'altro
+      var pg = paginaPlu(catSel, l, g.prod), f = $('#prod'), larga = window.innerWidth > 640;      // telefono: stesso ordine, ma uno dopo l'altro
       if (larga) f.style.gridTemplateColumns = 'repeat(' + pg.col + ',minmax(0,1fr))'; f.innerHTML = pg.v.map(function (y) { return y.x ? tastoExtra(y.o, larga ? pg.col : g.prod, larga ? y : null) : tastoProd(y.o, c, larga ? pg.col : g.prod, larga ? y : null); }).join(''); return accendi();
     }
     $('#prod').innerHTML = l.length ? l.map(function (p) { return tastoProd(p, c, g.prod); }).join('') : '<p class="vuoto">Nessun prodotto. Aggiungili da Admin, poi premi Aggiorna.</p>';

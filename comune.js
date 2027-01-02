@@ -1,5 +1,5 @@
-/* Renko Card 3.1.0 - funzioni comuni */
-var VERSIONE = '3.1.0';
+/* Renko Card 3.1.1 - funzioni comuni */
+var VERSIONE = '3.1.1';
 var sb = null;
 /* Impostazioni aperte dentro la cassa (cassa.js, Interna): usano il collegamento con l'app e il database della pagina che le contiene, cosi' non si ricarica niente.
    DENTRO = la pagina della cassa. PRE distingue le risposte dell'app destinate a questa pagina */
