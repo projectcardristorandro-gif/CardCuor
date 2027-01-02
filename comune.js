@@ -1,6 +1,11 @@
-/* Renko Card 3.0.0 - funzioni comuni */
-var VERSIONE = '3.0.0';
+/* Renko Card 3.1.0 - funzioni comuni */
+var VERSIONE = '3.1.0';
 var sb = null;
+/* Impostazioni aperte dentro la cassa (cassa.js, Interna): usano il collegamento con l'app e il database della pagina che le contiene, cosi' non si ricarica niente.
+   DENTRO = la pagina della cassa. PRE distingue le risposte dell'app destinate a questa pagina */
+var DENTRO = null, PRE = '';
+try { if (window.parent !== window && window.parent.Interna) { DENTRO = window.parent; PRE = 'i' + Math.random().toString(36).slice(2, 8); if (DENTRO.CassaBridge && DENTRO.CassaBridge !== window.CassaBridge) window.CassaBridge = DENTRO.CassaBridge; } } catch (e) { DENTRO = null; }
+function riapri() { (DENTRO || window).location.reload(); }
 /* Dopo il passaggio dalla versione standalone l'app apre il sito la prima volta con il collegamento e il nome di questo dispositivo */
 (function () {
   var m = /^#renko=([A-Za-z0-9_-]+)$/.exec(location.hash); if (!m) return; history.replaceState(null, '', location.pathname + location.search); if (!window.CassaBridge || (window.RENKO_CONFIG || {}).locale) return;
@@ -104,7 +109,7 @@ function finestraCollegamento() {
     '<p class="nota">Vale solo su questo dispositivo. Per attivarlo a tutti i clienti scarica <b>config.js</b> e sostituiscilo nel progetto GitHub.</p>',
     [{ t: 'Chiudi' },
      { t: 'Scarica config.js', f: function (v) { var d = leggi(v); if (!d) return false; salvaFile('config.js', 'window.RENKO_CONFIG = ' + JSON.stringify(d, null, 2) + ';\n', 'text/javascript'); return false; } },
-     { t: 'Salva e collega', c: '', f: function (v) { var d = leggi(v); if (!d) return false; salvaLocale('renko_card_supabase', JSON.stringify(d)); location.reload(); } }]);
+     { t: 'Salva e collega', c: '', f: function (v) { var d = leggi(v); if (!d) return false; salvaLocale('renko_card_supabase', JSON.stringify(d)); riapri(); } }]);
   function leggi(v) {
     var u = $('#cu', v).value.trim().replace(/\/+$/, ''), k = $('#ck', v).value.trim();
     if (!/^https?:\/\/[^\s/]+$/.test(u) || k.length < 20) { avviso('Controlla URL e chiave.', 'errore'); return null; }

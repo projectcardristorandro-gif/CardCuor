@@ -101,7 +101,7 @@ var EscPos = (function () {
     if (!window.CassaBridge) return Promise.reject(new Error(MANCA));
     if (!i.stampante_ip && !window.CassaBridge.windows) return Promise.reject(new Error('Imposta l’IP della stampante in Admin → Impostazioni'));
     var s = ''; for (var k = 0; k < byte.length; k++) s += String.fromCharCode(byte[k]);
-    return new Promise(function (si, no) { var id = 's' + (++n); attese[id] = { si: si, no: no, t: setTimeout(function () { window.__stampaEsito(id, false, 'La stampante non risponde'); }, 20000) }; if (window.CassaBridge.windows) window.CassaBridge.stampa(id, i.stampante_ip, Number(i.stampante_porta), btoa(s), !i.comanda); else window.CassaBridge.stampa(id, i.stampante_ip, Number(i.stampante_porta), btoa(s)); });
+    return new Promise(function (si, no) { var id = PRE + 's' + (++n); attese[id] = { si: si, no: no, t: setTimeout(function () { window.__stampaEsito(id, false, 'La stampante non risponde'); }, 20000) }; if (window.CassaBridge.windows) window.CassaBridge.stampa(id, i.stampante_ip, Number(i.stampante_porta), btoa(s), !i.comanda); else window.CassaBridge.stampa(id, i.stampante_ip, Number(i.stampante_porta), btoa(s)); });
   }
   function conStampante(s) { return { stampante_ip: s.ip, stampante_porta: s.porta, stampante_colonne: s.colonne, nome_negozio: s.nome, comanda: true }; }
   /* Fiscale: l'app parla con il registratore e risponde {esito, messaggio, rif}. Non va mai in errore. */
@@ -117,7 +117,7 @@ var EscPos = (function () {
       if (!window.CassaBridge.windows && (ver && (ver[0] < 1 || ver[0] === 1 && ver[1] < 3))) (lavoro.righe || []).forEach(function (x) { if (x.breve) x.nome = x.breve; });      // app Android vecchia: tutto nella descrizione
       /* Note sotto il prodotto: le app piu' vecchie le sanno mettere solo sopra */
       var va = String(window.CassaBridge.versione()).split('.').map(Number), mn = window.CassaBridge.windows ? [2, 9] : [2, 3]; if (va[0] < mn[0] || va[0] === mn[0] && va[1] < mn[1]) (lavoro.righe || []).forEach(function (x) { if (x.sotto && x.sotto.length) x.dettagli = (x.dettagli || []).concat(x.sotto); });
-      var id = 'f' + (++n); attF[id] = { si: si, t: setTimeout(function () { window.__fiscaleEsito(id, { esito: 'incerto', messaggio: 'La fiscale non ha risposto in tempo. Guarda se il documento è uscito', rif: '' }); }, lavoro.azione === 'chiusura' || lavoro.azione === 'annullo' ? 260000 : 150000) };
+      var id = PRE + 'f' + (++n); attF[id] = { si: si, t: setTimeout(function () { window.__fiscaleEsito(id, { esito: 'incerto', messaggio: 'La fiscale non ha risposto in tempo. Guarda se il documento è uscito', rif: '' }); }, lavoro.azione === 'chiusura' || lavoro.azione === 'annullo' ? 260000 : 150000) };
       window.CassaBridge.fiscale(id, JSON.stringify(lavoro));
     });
   }

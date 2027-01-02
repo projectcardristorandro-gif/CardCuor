@@ -5,9 +5,12 @@
   /* Aperto dalla cassa: se l'operatore e' amministratore entra subito, altrimenti serve un accesso
      amministratore che vale solo per questa visita, senza scollegare la cassa */
   var daCassa = /[?&]da=cassa/.test(location.search), temporanea = false;
-  if (!avvia({}, true)) return;
-  if (daCassa) { $('#versoCassa').textContent = 'Torna alla cassa'; $('#versoCassa').onclick = async function (e) { e.preventDefault(); if (temporanea) await sb.auth.signOut({ scope: 'local' }); location.href = 'cassa.html'; }; }
-  entra();
+  /* Dentro la cassa l'accesso lo rinnova gia' lei */
+  if (!avvia(DENTRO ? { auth: { autoRefreshToken: false } } : {}, true)) return;
+  async function torna() { if (temporanea) await sb.auth.signOut({ scope: 'local' }); if (DENTRO) DENTRO.Interna.chiudi(); else location.href = 'cassa.html'; }
+  if (daCassa) { $('#versoCassa').textContent = 'Torna alla cassa'; $('#versoCassa').onclick = function (e) { e.preventDefault(); torna(); }; }
+  /* Preparata in sottofondo dalla cassa: parte quando si apre */
+  if (DENTRO) window.__apri = function () { entra(); }; else entra();
   async function entra() {
     try {
       var s = (await sb.auth.getSession()).data.session; if (!s && daCassa && !temporanea) { visita(); return entra(); } if (!s) return login();
@@ -15,16 +18,16 @@
       if (due[0] !== 'admin') {
         if ((daCassa || leggiLocale('renko_operatore')) && !temporanea) { visita(); avviso('Entra con un account amministratore: vale solo per questa visita.'); return entra(); }
         await sb.auth.signOut({ scope: 'local' }); login(); return avviso('Questo account non è amministratore.', 'errore'); }
-      imp = due[1]; testata(); $('#accesso').innerHTML = ''; $('#app').hidden = false; apri(location.hash.slice(1) in VISTE ? location.hash.slice(1) : 'panoramica');
+      imp = due[1]; testata(); $('#accesso').innerHTML = ''; $('#app').hidden = false; apri(location.hash.slice(1) in VISTE ? location.hash.slice(1) : DENTRO ? 'impostazioni' : 'panoramica');
     } catch (e) { $('#accesso').innerHTML = '<div class="scheda accesso"><h1>Amministrazione</h1><p>' + esc(traduci(e)) + '</p><button class="btn largo">Riprova</button><button class="testo" onclick="finestraCollegamento()">⚙ Collegamento Supabase</button></div>'; $('#accesso .btn').onclick = entra; }
   }
   function visita() { sb.auth.stopAutoRefresh(); avvia({ auth: { storage: window.sessionStorage, storageKey: 'renko-admin-visita' } }); temporanea = true; }
   function login() {
     moduloAccesso($('#accesso'), 'Amministrazione', !daCassa, entra);
-    if (daCassa) { var b = document.createElement('a'); b.href = 'cassa.html'; b.className = 'btn chiaro largo'; b.textContent = 'Torna alla cassa'; $('#accesso form').appendChild(b); }
+    if (daCassa) { var b = document.createElement('a'); b.href = 'cassa.html'; b.className = 'btn chiaro largo'; b.textContent = 'Torna alla cassa'; b.onclick = function (e) { e.preventDefault(); torna(); }; $('#accesso form').appendChild(b); }
   }
   function testata() { applicaColore(imp.colore); $('#negozio').textContent = imp.nome_negozio; }
-  $('#esci').onclick = async function () { await sb.auth.signOut({ scope: 'local' }); location.reload(); };
+  $('#esci').onclick = async function () { if (DENTRO && temporanea) return torna(); await sb.auth.signOut({ scope: 'local' }); riapri(); };
   $('#nav').onclick = function (e) { var b = e.target.closest('[data-s]'); if (b) apri(b.dataset.s); };
   async function apri(s) {
     scheda = s; var g = ++giro; history.replaceState(null, '', '#' + s);

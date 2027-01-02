@@ -21,11 +21,11 @@ var Barre = (function () {
   function prendi(e) {
     var b = e.target.closest ? e.target.closest('[data-br]') : null; if (!b || e.button) return; e.preventDefault(); e.stopPropagation();
     var k = b.dataset.br, ora = Date.now(); if (chi === k && ora - ultimo < 380) { ultimo = 0; togli(k); avviso('Misura di partenza'); return; } ultimo = ora; chi = k;
-    var m = lette(), x0 = e.clientX, y0 = e.clientY, destra = $('#app').classList.contains('cat-dx'), da = k === 'cat' ? largo('#cat').width : k === 'conto' ? largo('#app>.conto').width : k === 'tn' ? largo('.tkN').width : largo('.tkT button').height, mosso = false, attesa = 0;
+    var m = lette(), x0 = e.clientX, y0 = e.clientY, destra = $('#app').classList.contains('cat-dx'), da = k === 'cat' ? largo('#cat').width : k === 'conto' ? largo('#app>.conto').width : k === 'tn' ? largo('.tkT').width : largo('.tkT button').height, mosso = false, attesa = 0;
     b.classList.add('presa');
     function muovi(ev) {
       if (ev.pointerId !== e.pointerId) return; var dx = ev.clientX - x0, dy = ev.clientY - y0; if (!mosso && Math.abs(dx) + Math.abs(dy) < 4) return; mosso = true;
-      m[k] = Math.max(1, k === 'cat' ? da + (destra ? -dx : dx) : k === 'conto' ? da - dx : k === 'tn' ? da + dx : da - dy / 4); if (!attesa) attesa = requestAnimationFrame(function () { attesa = 0; applica(m); });
+      m[k] = Math.max(1, k === 'cat' ? da + (destra ? -dx : dx) : k === 'conto' ? da - dx : k === 'tn' ? da + ($('#tast').classList.contains('dx') ? -dx : dx) : da - dy / 4); if (!attesa) attesa = requestAnimationFrame(function () { attesa = 0; applica(m); });
     }
     function fine(ev) {
       if (ev.pointerId !== e.pointerId) return; document.removeEventListener('pointermove', muovi); document.removeEventListener('pointerup', fine); document.removeEventListener('pointercancel', fine); b.classList.remove('presa'); if (!mosso) return; ultimo = 0; if (attesa) cancelAnimationFrame(attesa); applica(m);

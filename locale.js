@@ -1,6 +1,7 @@
 /* Versione standalone: il database sta nella cassa principale ("server") e gli altri dispositivi lo usano dalla rete locale ("client").
    Le pagine fanno le stesse richieste di sempre: qui si decide se vanno al database dell'app o alla cassa principale. Nella versione Pro questo file non fa niente. */
-var Locale = (function () {
+/* Nelle impostazioni aperte dentro la cassa si usa il database gia' acceso della cassa */
+var Locale = DENTRO ? DENTRO.Locale : (function () {
   var C = window.RENKO_CONFIG || {}, LOC = !!C.locale, tipo = LOC ? leggiLocale('renko_tipo') || '' : '', motore = null, att = {}, n = 0, pronta = null, fermo = '', pezzi = {}, codice = null, ultimoIp = '';
   var SRV = {}; try { SRV = JSON.parse(leggiLocale('renko_server') || '{}'); } catch (e) { SRV = {}; }
   function server() { return tipo === 'server'; } function client() { return tipo === 'client'; } function attivo() { return LOC && !!tipo; }

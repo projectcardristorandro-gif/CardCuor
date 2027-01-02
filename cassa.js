@@ -42,7 +42,7 @@
   async function presentati() { if (!Lan.ponte() || Rete.giu()) return; try { var r = await Lan.presenta(); if (r) await Locale.presentato(); if (r && ((Lan.uno(Lan.mio) || {}).fiscale_id || null) !== (imp.fiscale_id || null) && !pagando && !inviato) { await catalogo(); disConto(); } if (r && Lan.palmare() !== PALM && !pagando && !inviato && !$('.velo') && (tav || !righe.length)) return location.reload(); if (r && Lan.uno(Lan.mio) && Lan.uno(Lan.mio).palmare === null && (r.nuovo || Lan.piccolo())) chiediNome(); else if (r && r.nuovo) chiediNome(); } catch (e) { console.warn('Dispositivi: ' + traduci(e)); } }
   function chiediNome() { if ($('#blocco') || $('.velo')) return setTimeout(chiediNome, 1500); var d = Lan.uno(Lan.mio); if (window.CassaBridge.windows || d.palmare === undefined) return Lan.finestraNome(d, null, true); Lan.finestraTipo(d, true, function (p) { if (p !== PALM) location.reload(); }); }
   setInterval(presentati, 300000); window.addEventListener('online', function () { setTimeout(presentati, 4000); });
-  async function mostraCassa() { Copia.carica().then(function () { Copia.sincronizza(); }); $('#accesso').innerHTML = ''; $('#app').hidden = false; Barre.prepara(); Rete.collega({ dentro: true }); ripristina(); disegna(); if (tav && !inviato) await ricaricaTavolo(true); else if (!tav && !righe.length && !inviato && (imp.apri_sala || PALM)) Sala.apri(); }
+  async function mostraCassa() { Interna.presto(); Copia.carica().then(function () { Copia.sincronizza(); }); $('#accesso').innerHTML = ''; $('#app').hidden = false; Barre.prepara(); Rete.collega({ dentro: true }); ripristina(); disegna(); if (tav && !inviato) await ricaricaTavolo(true); else if (!tav && !righe.length && !inviato && (imp.apri_sala || PALM)) Sala.apri(); }
   function usa(r) {
     var idF = (Lan.uno(Lan.mio) || {}).fiscale_id || null, f = (r[9] || []).filter(function (x) { return x.id === idF; })[0] || null, I = r[0];
     Sala.ci(r[6].length > 0); aliq = r[7].map(function (a) { return Object.assign({}, a, { reparto: codiceFiscale(I, f, 'iva', a.id, a.reparto) }); }); imp = conFiscale(I, f); dopoRipristino(); cate = albero(r[1].filter(function (c) { return c.attiva; })); prod = r[2].filter(function (p) { return p.attivo && cate.some(function (c) { return c.id === p.categoria_id; }); }); vari = r[3].filter(function (x) { return x.attiva; }); stam = r[4]; metodi = r[5].filter(function (x) { return x.attivo; }).map(function (m) { return Object.assign({}, m, { codice: codiceFiscale(I, f, 'pagamenti', m.id, m.codice) }); });
@@ -64,8 +64,8 @@
   function prezza(x) { x.prezzo = Math.round((x.base + x.v.reduce(function (t, id) { return t + Number(variante(id).prezzo); }, 0)) * 100) / 100; }
   /* ---- operatori: la cassa resta collegata, chi lavora si riconosce col PIN. I permessi li controlla il database */
   var ultimoTocco = Date.now(); ['pointerdown', 'keydown'].forEach(function (t) { document.addEventListener(t, function () { ultimoTocco = Date.now(); }, true); });
-  setInterval(function () { var m = Number(imp.operatore_richiedi); if (m && io.operatore && !$('#blocco') && !$('.velo') && !pagando && !inviato && Date.now() - ultimoTocco > m * 60000) blocca(); else if (io.operatore && !Rete.giu() && leggiLocale('renko_operatore') === 'nessuno' && !$('#blocco') && !$('.velo') && !pagando && !inviato && !righe.length) blocca(); }, 5000);
-  setInterval(function () { if (io.operatore && !Rete.giu() && !$('#blocco') && !$('.velo') && !pagando) rpc('mio_profilo').then(function (r) { if (r && r.operatori && !r.operatore) blocca(); }, function () { /* al prossimo giro */ }); }, 300000);
+  setInterval(function () { var m = Number(imp.operatore_richiedi); if (Interna.aperta()) return; if (m && io.operatore && !$('#blocco') && !$('.velo') && !pagando && !inviato && Date.now() - ultimoTocco > m * 60000) blocca(); else if (io.operatore && !Rete.giu() && leggiLocale('renko_operatore') === 'nessuno' && !$('#blocco') && !$('.velo') && !pagando && !inviato && !righe.length) blocca(); }, 5000);
+  setInterval(function () { if (io.operatore && !Rete.giu() && !Interna.aperta() && !$('#blocco') && !$('.velo') && !pagando) rpc('mio_profilo').then(function (r) { if (r && r.operatori && !r.operatore) blocca(); }, function () { /* al prossimo giro */ }); }, 300000);
   async function blocca() {
     if ($('#blocco')) return; var v = document.createElement('div'); v.id = 'blocco'; v.innerHTML = '<div class="bloccoCorpo"><p class="oraB"></p><h1>' + esc(imp.nome_negozio || 'Cassa') + '</h1><div id="bScelta"><p class="vuoto">Caricamento…</p></div></div>'; document.body.appendChild(v);
     function ora() { var o = $('.oraB', v); if (!o || !document.body.contains(v)) return clearInterval(tic); o.textContent = new Date().toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }); } var tic = setInterval(ora, 5000), tasti = null; ora();
@@ -122,14 +122,17 @@
   /* Pagamento, funzione o sala messi in mezzo ai prodotti */
   function tastoExtra(x, col, pos, mod) { var d = datiZona(x); if (!d && !mod) return ''; return '<button data-x="' + x.k + '" class="extra ts" style="' + stileTasto(x, x.colore || (d ? d.colore : '#8a9a9f'), col, pos) + '"><span class="scr">' + esc(x.scritta || (d ? d.nome : 'Non più disponibile')) + '</span></button>'; }
   /* Pagina di una categoria con un posto preciso per ogni tasto: layout.plu[categoria] = { p: { prodotto: [fila, colonna] }, x: [tasti aggiunti] }.
-     Finche' nessuno la sistema i prodotti restano in fila; un prodotto creato dopo prende la prima casella libera */
+     Finche' nessuno la sistema i prodotti restano in fila; un prodotto creato dopo prende la prima casella libera.
+     layout.fissi = tasti aggiunti che stanno su tutte le pagine, sempre nella stessa casella: chi la occupava prende la prima libera */
+  function fissi() { return layout.fissi || []; }
   function paginaPlu(id, l, col) {
     var d = layout.plu && layout.plu[id], v = [], occ = {}, da = 0, righe = 0;
-    if (d) { l.forEach(function (o) { var q = d.p[o.id]; if (q) col = Math.max(col, q[1] + (o.largh || 1)); }); d.x.forEach(function (o) { col = Math.max(col, o.c + (o.largh || 1)); }); }
+    var x = d ? d.x : [], F = fissi(), messi = {}; if (d) l.forEach(function (o) { var q = d.p[o.id]; if (q) col = Math.max(col, q[1] + (o.largh || 1)); }); x.concat(F).forEach(function (o) { col = Math.max(col, o.c + (o.largh || 1)); });
     function entra(r, c, w, h) { if (c + w > col) return false; for (var y = r; y < r + h; y++) for (var z = c; z < c + w; z++) if (occ[y + '_' + z]) return false; return true; }
     function metti(o, x, r, c) { var w = Math.min(o.largh || 1, col), h = o.alt || 1; for (var y = r; y < r + h; y++) for (var z = c; z < c + w; z++) occ[y + '_' + z] = 1; righe = Math.max(righe, r + h); v.push({ o: o, x: x, r: r, c: c, l: w, a: h }); }
-    if (d) { d.x.forEach(function (o) { metti(o, true, o.r, o.c); }); l.forEach(function (o) { var q = d.p[o.id]; if (q) metti(o, false, q[0], q[1]); }); }
-    l.forEach(function (o) { if (d && d.p[o.id]) return; var n = da, w = Math.min(o.largh || 1, col); while (!entra(Math.floor(n / col), n % col, w, o.alt || 1)) n++; metti(o, false, Math.floor(n / col), n % col); if (!d) da = n + w; });
+    F.forEach(function (o) { metti(o, true, o.r, o.c); }); function prova(o, ex, r, c) { if (F.length && !entra(r, c, Math.min(o.largh || 1, col), o.alt || 1)) return; messi[ex ? o.k : o.id] = 1; metti(o, ex, r, c); }
+    if (d) { x.forEach(function (o) { prova(o, true, o.r, o.c); }); l.forEach(function (o) { var q = d.p[o.id]; if (q) prova(o, false, q[0], q[1]); }); }
+    x.concat(l).forEach(function (o) { var ex = !!o.k; if (messi[ex ? o.k : o.id]) return; var n = da, w = Math.min(o.largh || 1, col); while (!entra(Math.floor(n / col), n % col, w, o.alt || 1)) n++; metti(o, ex, Math.floor(n / col), n % col); if (!d) da = n + w; });
     v.sort(function (a, b) { return a.r - b.r || a.c - b.c; }); return { v: v, col: col, righe: righe, entra: entra };
   }
   function griglie() {
@@ -156,7 +159,7 @@
       if (vistaPalm().az) l = l.slice().sort(function (a, b) { return (a.scritta || a.nome).localeCompare(b.scritta || b.nome, 'it', { numeric: true, sensitivity: 'base' }); });
       $('#prod').innerHTML = l.length ? l.map(function (p) { return tastoProd(Object.assign({}, p, { largh: 1, alt: 1, testo_dim: null }), c, 1); }).join('') : '<p class="vuoto">Nessun prodotto in questa categoria.</p>'; return segniPalm();
     }
-    if (layout.plu && layout.plu[catSel]) {
+    if (layout.plu && layout.plu[catSel] || fissi().length) {
       var pg = paginaPlu(catSel, l, g.prod), f = $('#prod'), larga = (f.clientWidth - 10) / pg.col >= 84;      // schermo stretto: stesso ordine, ma uno dopo l'altro
       if (larga) f.style.gridTemplateColumns = 'repeat(' + pg.col + ',minmax(0,1fr))'; f.innerHTML = pg.v.map(function (y) { return y.x ? tastoExtra(y.o, larga ? pg.col : g.prod, larga ? y : null) : tastoProd(y.o, c, larga ? pg.col : g.prod, larga ? y : null); }).join(''); return accendi();
     }
@@ -174,18 +177,13 @@
     $('#righe').innerHTML = righe.length ? righe.map(function (r, i) { var ex = r.v.map(function (id) { var x = variante(id); return x ? x.nome : ''; }).concat(r.nota || []).filter(Boolean).join(' · '), tr = r.t || 1, testaT = tav && !r.cop && ultimoTurno() > 1 && (!i || righe[i - 1].cop || (righe[i - 1].t || 1) !== tr) ? '<div class="turnoH"><b>Turno ' + tr + '</b><span>' + (tr < tav.turno ? 'servito' : tr === tav.turno ? 'in preparazione' : 'in attesa') + '</span></div>' : '';
       return testaT + '<div class="riga' + (i === ev ? ' nuova' : '') + (r === ultR ? ' attiva' : '') + (tav && (r.inv || 0) >= r.qta ? ' inviata' : '') + '"><button class="nomeRiga" data-r="' + i + '"><b>' + esc(r.nome) + '</b>' + (ex ? '<em>' + esc(ex) + '</em>' : '') + '<small>' + eur(r.prezzo) + (r.man ? ' a mano' : '') + ' · ' + (tav && sospesa(r) ? '<i class="daInviare">' + (r.inv ? (r.qta > r.inv ? r.qta - r.inv + ' da inviare' : 'variata') : 'da inviare') + '</i>' : 'modifica') + '</small></button><div class="qta"><button data-m="' + i + '" aria-label="Togli uno">−</button><b>' + r.qta + '</b><button data-u="' + i + '" aria-label="Aggiungi uno">+</button></div><b class="num">' + num(r.prezzo * r.qta) + '</b></div>'; }).join('') : '<p class="vuoto">' + (tav ? 'Tavolo aperto: tocca i prodotti da ordinare.' : 'Tocca un prodotto per iniziare il conto.') + '</p>';
     var sc = valSconto();
-    var inR = romana && romana.pagate, stru = function (l) { return '<div class="strumenti tre">' + l.map(function (x) { return '<button id="' + x[0] + '"' + (x[2] ? ' disabled' : '') + '>' + x[1] + '</button>'; }).join('') + '</div>'; }, no = !righe.length, dai = tav ? daInviare() : [];
+    var inR = romana && romana.pagate;
     $('#paga').innerHTML = (romana ? '<div class="romana"><div><b>Alla romana in ' + romana.n + '</b><span>' + (inR ? romana.pagate + (romana.pagate === 1 ? ' quota pagata' : ' quote pagate') : 'Uno scontrino a testa') + '</span></div><div class="rPunti">' + Array.apply(null, Array(Math.min(romana.n, 24))).map(function (x, k) { return '<i class="' + (k < romana.pagate ? 'si' : k < romana.pagate + romana.ora ? 'ora' : '') + '"></i>'; }).join('') + '</div><div class="passi riga"><span>Quote da pagare adesso</span><button id="rMeno" aria-label="Una quota in meno"' + (romana.ora > 1 ? '' : ' disabled') + '>−</button><b>' + romana.ora + '</b><button id="rPiu" aria-label="Una quota in più"' + (romana.pagate + romana.ora < romana.n ? '' : ' disabled') + '>+</button></div>' + (inR ? '' : '<button class="testo" id="rVia">Non dividere più</button>') + '</div>'
-      : tav ? stru([['preconto', 'Preconto', no], ['sconto', sconto ? 'Cambia sconto' : 'Sconto', no], ['spostaT', 'Sposta'], ['dividi', 'Dividi', no], ['romana', 'Alla romana', no], ['liberaT', 'Libera'], ['avantiT', 'Avanti turno', no], ['logT', 'Comande'], ['altroT', 'Altro…']]) + '<button class="btn comanda" id="comanda"' + (cate.some(function (x) { return x.stampante_id; }) ? '' : ' hidden') + (dai.length ? '' : ' disabled') + '>' + (dai.length ? 'Invia comanda (' + dai.reduce(function (n, x) { return n + x.qta; }, 0) + ')' : 'Comanda inviata') + '</button>'
-        : no ? '' : stru([['preconto', 'Preconto'], ['sconto', sconto ? 'Cambia sconto' : 'Sconto'], ['dividi', 'Dividi'], ['romana', 'Alla romana'], ['sospendi', 'Sospendi', !!asp], ['svuota', ripreso || asp ? 'Lascia' : 'Svuota']]) + (ripreso ? '' : '<div class="dueB">' + (Sala.ci() && !asp ? '<button class="btn chiaro sulT" id="alTavolo">Metti su un tavolo</button>' : '') + '<button class="btn chiaro sulT" id="asporto">' + (asp ? 'Salva asporto' : 'Asporto') + '</button></div>')) +
-      (sc ? '<div class="parz"><span>Subtotale</span><span>' + eur(lordo()) + '</span></div><div class="parz"><span>Sconto' + (sconto.tipo === 'perc' ? ' ' + String(sconto.v).replace('.', ',') + '%' : '') + '</span><span>−' + eur(sc) + '</span></div>' : '') + '<div class="tot"><span>Totale</span><b>' + eur(t) + '</b></div>' + '<button class="btn verde" id="ok"' + (inviato || t > 0 ? '' : ' disabled') + '>' + (inviato ? 'Verifica pagamento' : doc.int ? 'Paga e fattura' : romana ? 'Paga ' + nomeQuote().toLowerCase() + ', ' + eur(centQuote() / 100) : 'Paga') + '</button>';
+      : tastiConto()) +
+      (sc ? '<div class="parz"><span>Subtotale</span><span>' + eur(lordo()) + '</span></div><div class="parz"><span>Sconto' + (sconto.tipo === 'perc' ? ' ' + String(sconto.v).replace('.', ',') + '%' : '') + '</span><span>−' + eur(sc) + '</span></div>' : '') + '<div class="tot"><span>Totale' + (postoT() === 'conto' && chiusaT() ? tastoCalc('Mostra la tastiera') : '') + '</span><b>' + eur(t) + '</b></div>' + '<button class="btn verde" id="ok"' + (inviato || t > 0 ? '' : ' disabled') + '>' + (inviato ? 'Verifica pagamento' : doc.int ? 'Paga e fattura' : romana ? 'Paga ' + nomeQuote().toLowerCase() + ', ' + eur(centQuote() / 100) : 'Paga') + '</button>';
     $('#ok').onclick = conferma; if (ev >= 0) { $('.paga .tot b').classList.add('batte'); }
     if (romana) { $('#rMeno').onclick = function () { romana.ora--; salvaStato(); disConto(); }; $('#rPiu').onclick = function () { romana.ora++; salvaStato(); disConto(); }; if ($('#rVia')) $('#rVia').onclick = function () { if (bloccato()) return; romana = null; salvaStato(); disConto(); }; return; }
-    if (righe.length) { $('#dividi').onclick = dividi; $('#romana').onclick = allaRomana; }
-    if (tav) { $('#preconto').onclick = function () { conBlocco(this, async function () { await chiediPreconto(); }); }; $('#sconto').onclick = scegliSconto; $('#comanda').onclick = function () { if (!vietata('comanda')) conBlocco(this, inviaComanda); }; $('#spostaT').onclick = spostaTavolo; $('#liberaT').onclick = liberaTavolo; $('#avantiT').onclick = function () { conBlocco(this, avantiTurno); }; $('#logT').onclick = function () { registro('Tavolo ' + nomiTavolo(tav), tav.log); }; $('#altroT').onclick = function () { menuTavolo(null, null); }; return; }
-    if (!righe.length) return; if ($('#alTavolo')) $('#alTavolo').onclick = function () { if (!bloccato()) Sala.apri(); };
-    $('#preconto').onclick = function () { conBlocco(this, stampaPreconto); }; $('#sconto').onclick = scegliSconto; $('#sospendi').onclick = sospendi; if ($('#asporto')) $('#asporto').onclick = function () { if (asp) conBlocco(this, function () { return salvaAsporto(asp, false); }); else asporto(); };
-    $('#svuota').onclick = svuotaConto;
+    accendiConto();
   }
   /* ---- palmare: sotto i prodotti l'ultimo battuto e due tasti, il conto e' un'altra pagina */
   function disPalm() {
@@ -229,7 +227,7 @@
 
   $('#cat').onclick = $('#sottoCat').onclick = function (e) { var b = e.target.closest('[data-c]'); if (b) { catSel = this.id === 'cat' ? dentroCat(b.dataset.c) : b.dataset.c; disCat(); disProd(); var q = $('#prod'); q.scrollTop = 0; q.classList.remove('entra'); void q.offsetWidth; q.classList.add('entra'); } };
   $('#prod').onclick = function (e) { var x = e.target.closest('[data-x]'); if (x) { if (!x.disabled) conBlocco(x, function () { return usaZona(delPlu(x.dataset.x)); }).then(accendi); return; } var b = e.target.closest('[data-p]'); if (b) { b.classList.remove('battuto'); void b.offsetWidth; b.classList.add('battuto'); aggiungi(b.dataset.p); } };
-  function delPlu(k) { return layout.plu[catSel].x.filter(function (y) { return y.k === k; })[0]; }
+  function delPlu(k) { return (layout.plu && layout.plu[catSel] ? layout.plu[catSel].x : []).concat(fissi()).filter(function (y) { return y.k === k; })[0]; }
   async function aggiungi(id) {
     if (bloccato()) return; var p = trova(id), z = Number(p.prezzo), bat = centesimi(tasto.n) / 100, q = tasto.per || 1, man = false;
     if (p.prezzo_libero || bat) { if (!puo('prezzo')) return; if (bat) { man = !p.prezzo_libero && bat !== z; z = bat; } else { z = await tastierino(p.nome); if (!z) return; } } pulisciTasto();
@@ -463,18 +461,54 @@
 
   /* ---- tastiera in vendita: importo o quantita', poi un prodotto, una riga del conto o un pagamento */
   function tastoCalc(t) { return '<button type="button" class="tkK" data-d="tast" aria-label="' + t + '" title="' + t + '"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="2" width="16" height="20" rx="2.500" fill="#d0271d"/><rect x="7" y="5" width="10" height="4" rx="1" fill="#fff"/><path d="M8.500 13h0M12 13h0M15.500 13h0M8.500 17.500h0M12 17.500h0M15.500 17.500h0" stroke="#fff" stroke-width="2.400" stroke-linecap="round"/></svg></button>'; }
+  /* Dove sta la tastiera lo decide il layout (sotto a sinistra, sotto a destra, nel conto sopra il totale); se e' nascosta lo ricorda ogni dispositivo */
+  function postoT() { return PALM || window.innerWidth <= 640 ? 'sx' : layout.tast_pos || 'sx'; }
+  function chiusaT() { return (leggiLocale('renko_tastiera') || (window.innerWidth <= 640 || window.innerHeight < 620 ? 'chiusa' : 'aperta')) === 'chiusa'; }
+  function mostraNascondi() { salvaLocale('renko_tastiera', chiusaT() ? 'aperta' : 'chiusa'); disTast(); disCat(); disProd(); if (!PALM) disConto(); }
   function disTast() {
-    var d = $('#tast'); if (!d) return; d.classList.toggle('conSu', !!zona().su_chiusa); var chiusa = leggiLocale('renko_tastiera') || (window.innerWidth <= 640 || window.innerHeight < 620 ? 'chiusa' : 'aperta'); d.classList.toggle('chiusa', chiusa === 'chiusa');
-    d.innerHTML = '<div class="tkN"><div class="tkV"><span id="tkP"></span><b id="tkI"></b>' + tastoCalc('Nascondi la tastiera') + '</div><div class="tkT">' + ['7', '8', '9', '×', '4', '5', '6', '%−', '1', '2', '3', '⌫', '0', euroTondi() ? ',' : '00', 'Prezzo', 'C'].map(function (k) { var q = /^[\d,]+$/.test(k) ? 'tkC' : k === 'Prezzo' ? 'tkZ' : 'tkR'; return '<button type="button" class="ts ' + q + '" style="' + Temi.vari({ tkC: '#2563b0', tkZ: '#2b3d43', tkR: '#b3322b' }[q]) + '" data-k="' + k + '"' + ({ '⌫': ' aria-label="Cancella l’ultima cifra"', '×': ' aria-label="Quantità"', '%−': ' aria-label="Sconto in percentuale"', C: ' aria-label="Azzera"' }[k] || '') + '>' + k + '</button>'; }).join('') + '</div></div>' +
-      '<div class="br" id="brTn" data-br="tn"></div><div class="tkD"><div class="tkF" id="tkF"></div><div class="tkB">' + tastoCalc('Mostra la tastiera') + '<div class="tkS" id="tkS"></div></div></div>'; d.classList.toggle('soloF', !!zona().senza_pag); disZona(null); mostraTasto(); accendi();
+    var d = $('#tast'); if (!d) return; var chiusa = chiusaT(), dove = postoT(), C = $('#tastC'); if (!C) { C = document.createElement('div'); C.id = 'tastC'; $('#paga').parentNode.insertBefore(C, $('#paga')); C.onclick = tocca; }
+    d.classList.toggle('chiusa', chiusa || dove === 'conto'); d.classList.toggle('inConto', dove === 'conto'); d.classList.toggle('dx', dove === 'dx');
+    var N = '<div class="tkN"><div class="tkV"><span id="tkP"></span><b id="tkI"></b>' + tastoCalc('Nascondi la tastiera') + '</div><div class="tkT">' + ['7', '8', '9', '×', '4', '5', '6', '%−', '1', '2', '3', '⌫', '0', euroTondi() ? ',' : '00', 'Prezzo', 'C'].map(function (k) { var q = /^[\d,]+$/.test(k) ? 'tkC' : k === 'Prezzo' ? 'tkZ' : 'tkR'; return '<button type="button" class="ts ' + q + '" style="' + Temi.vari({ tkC: '#2563b0', tkZ: '#2b3d43', tkR: '#b3322b' }[q]) + '" data-k="' + k + '"' + ({ '⌫': ' aria-label="Cancella l’ultima cifra"', '×': ' aria-label="Quantità"', '%−': ' aria-label="Sconto in percentuale"', C: ' aria-label="Azzera"' }[k] || '') + '>' + k + '</button>'; }).join('') + '</div></div>';
+    C.hidden = dove !== 'conto' || chiusa; C.innerHTML = C.hidden ? '' : N;
+    d.innerHTML = (dove === 'conto' ? '' : N + '<div class="br" id="brTn" data-br="tn"></div>') + '<div class="tkD"><div class="tkF" id="tkF"></div><div class="tkB">' + (dove === 'conto' ? '' : tastoCalc('Mostra la tastiera')) + '<div class="tkS" id="tkS"></div></div></div>'; d.classList.toggle('soloF', !!zona().senza_pag); disZona(null); mostraTasto(); accendi();
   }
   function mostraTasto() { if (!$('#tkI')) return; $('#tkP').textContent = tasto.per ? tasto.per + ' ×' : 'Importo'; $('#tkI').textContent = scritto(tasto.n); $('#tkI').className = tasto.n ? 'su' : ''; }
   function pulisciTasto() { tasto = { n: '', per: 0 }; mostraTasto(); }
   function accendi() {
     if ($('#app').classList.contains('modificaLayout')) return;
-    $$('#tast [data-z],#prod [data-x]').forEach(function (b) { var x = b.dataset.x ? delPlu(b.dataset.x) : tastoIn(b.dataset.z); if (x.t === 'fun' && vietata(chiaveFun(x.id), false)) { b.disabled = true; return; } var s = x.t === 'pag' || x.t === 'cont' ? 'tot' : x.t === 'fun' ? FUNZIONI[x.id][1] : ''; b.disabled = s === 'tot' ? inviato || pagando || !(totale() > 0) : s === 'righe' ? !righe.length : s === 'tav' ? !tav : s === 'banco' ? !righe.length || !!tav : false; });
+    accendiConto(); $$('#tast [data-z],#prod [data-x]').forEach(function (b) { var x = b.dataset.x ? delPlu(b.dataset.x) : tastoIn(b.dataset.z); if (x.t === 'fun' && vietata(chiaveFun(x.id), false)) { b.disabled = true; return; } var s = x.t === 'pag' || x.t === 'cont' ? 'tot' : x.t === 'fun' ? FUNZIONI[x.id][1] : ''; b.disabled = s === 'tot' ? inviato || pagando || !(totale() > 0) : s === 'righe' ? !righe.length : s === 'tav' ? !tav : s === 'banco' ? !righe.length || !!tav : false; });
   }
   /* ---- zona sopra i pagamenti: caselle che ognuno riempie da Modifica layout con pagamenti, funzioni e sale */
+  /* Tasti del conto, sopra il totale: due gruppi, al banco (da 2000) e al tavolo (da 3000). Finche' nessuno li tocca sono quelli di sempre.
+     Le file vuote, o con soli tasti che adesso non servono, non occupano posto: lo spazio va alle righe del conto */
+  var BANCO = 2000, TAVOLO = 3000;
+  function contoBase(alT) {
+    var l = alT ? ['preconto', 'sconto', 'sposta', 'dividi', 'romana', 'libera', 'avanti', 'comande', 'altro'] : ['preconto', 'sconto', 'dividi', 'romana', 'sospendi', 'svuota'], da = alT ? TAVOLO : BANCO, v = l.map(function (f, i) { return { p: da + i, t: 'fun', id: f }; });
+    if (alT) v.push({ p: da + 9, t: 'fun', id: 'comanda', largh: 3 }); else if (Sala.ci()) v.push({ p: da + 6, t: 'fun', id: 'alTavolo', largh: 2 }, { p: da + 8, t: 'fun', id: 'asporto' }); else v.push({ p: da + 6, t: 'fun', id: 'asporto', largh: 3 }); return { col: 3, rig: alT ? 4 : 3, v: v };
+  }
+  function zonaConto(alT) { var z = !PALM && layout.zona && layout.zona[alT ? 'ct' : 'cb']; return z && z.v ? z : contoBase(alT); }
+  function statoTasto(x) { return x.t === 'pag' || x.t === 'cont' ? 'tot' : x.t === 'fun' && FUNZIONI[x.id] ? FUNZIONI[x.id][1] : ''; }
+  var IDF = { sposta: 'spostaT', libera: 'liberaT', avanti: 'avantiT', comande: 'logT', altro: 'altroT' };
+  function tastiConto() {
+    var z = zonaConto(!!tav), da = tav ? TAVOLO : BANCO, no = !righe.length, dai = tav ? daInviare().reduce(function (n, x) { return n + x.qta; }, 0) : 0, fila = {}, nf = 0, visti = {};
+    var l = z.v.filter(function (x) {
+      var s = statoTasto(x); if (!datiZona(x)) return false; if (x.t !== 'fun') return !no || s !== 'tot' || !!tav; if (tav ? s === 'banco' : s === 'tav') return false; if (x.id === 'comanda' && !cate.some(function (c) { return c.stampante_id; })) return false;
+      if (!tav && no && s) return false; return !((ripreso && (x.id === 'asporto' || x.id === 'alTavolo')) || x.id === 'alTavolo' && (asp || !Sala.ci()));
+    }).sort(function (a, b) { return a.p - b.p; });
+    l.forEach(function (x) { var r = Math.floor((x.p - da) / z.col); for (var i = 0; i < (x.alt || 1); i++) fila[r + i] = 1; }); Object.keys(fila).map(Number).sort(function (a, b) { return a - b; }).forEach(function (r) { fila[r] = nf++; }); if (!l.length) return '';
+    return '<div class="zConto" style="grid-template-columns:repeat(' + z.col + ',minmax(0,1fr))">' + l.map(function (x) {
+      var d = datiZona(x), n = x.scritta || { sconto: sconto ? 'Cambia sconto' : d.nome, svuota: ripreso || asp ? 'Lascia' : 'Svuota', asporto: asp ? 'Salva asporto' : d.nome, comanda: dai ? 'Invia comanda (' + dai + ')' : 'Comanda inviata', dividi: 'Dividi', sposta: 'Sposta', libera: 'Libera', comande: 'Comande' }[x.t === 'fun' ? x.id : ''] || d.nome, com = x.t === 'fun' && x.id === 'comanda' && !x.colore, id = x.t === 'fun' && !visti[x.id] ? IDF[x.id] || x.id : ''; if (x.t === 'fun') visti[x.id] = 1;
+      return '<button type="button" data-z="' + x.p + '"' + (id ? ' id="' + id + '"' : '') + vesteConto(x, d, com ? 'btn comanda' : '', 'grid-column:' + ((x.p - da) % z.col + 1) + '/span ' + Math.min(x.largh || 1, z.col) + ';grid-row:' + (fila[Math.floor((x.p - da) / z.col)] + 1) + '/span ' + (x.alt || 1) + ';') + '>' + esc(n) + '</button>'; }).join('') + '</div>';
+  }
+  /* Senza un colore scelto i tasti del conto restano chiari come il resto della colonna; pagamenti e sale portano il loro */
+  function vesteConto(x, d, cl, posto) { var k = x.colore || (x.t !== 'fun' && d ? d.colore : ''); return ' class="' + (cl || (k ? 'ts' : 'chip')) + '" style="' + posto + (k ? esc(Temi.vari(k, x.testo_colore)) : x.testo_colore ? 'color:' + esc(x.testo_colore) + ';' : '') + (x.testo_dim ? 'font-size:' + Number(x.testo_dim) + 'px' : '') + '"'; }
+  function accendiConto() {
+    var no = !righe.length; $$('#paga [data-z]').forEach(function (b) { var x = tastoIn(b.dataset.z); if (!x) return; var s = statoTasto(x); b.disabled = s === 'tot' ? inviato || pagando || !(totale() > 0) : x.id === 'comanda' ? !daInviare().length : x.id === 'sospendi' ? !!asp : no && (s === 'righe' || s === 'banco' || x.id === 'avanti'); });
+  }
+  $('#paga').addEventListener('click', function (e) {
+    var b = e.target.closest('button'), x; if (!b || b.disabled) return; if (b.dataset.d) return mostraNascondi(); if (!b.dataset.z || !(x = tastoIn(b.dataset.z))) return;
+    if (x.t === 'fun' && x.id === 'asporto' && asp) return conBlocco(b, function () { return salvaAsporto(asp, false); }); if (x.t === 'fun' && ['sposta', 'libera', 'dividi'].indexOf(x.id) >= 0) return usaZona(x); conBlocco(b, function () { return usaZona(x); }).then(accendi);
+  });
   function voceMenu(n) { return function () { lancia(VOCI.filter(function (x) { return x && x[0] === n; })[0]); }; }
   function clicca(id) { return function () { $(id).click(); }; }
   /* Alcune funzioni sono voci del menu: il blocco e' lo stesso */
@@ -483,13 +517,15 @@
     cassetto: ['Apri cassetto', '', function () { return apriCassetto(); }],
     preconto: ['Preconto', 'righe', function () { return tav ? chiediPreconto() : stampaPreconto(); }], sconto: ['Sconto', 'righe', function () { scegliSconto(); }], togli: ['Togli riga', 'righe', function () { togliScelta(); }], dividi: ['Dividi conto', 'righe', function () { dividi(); }], romana: ['Alla romana', 'righe', function () { allaRomana(); }],
     sospendi: ['Sospendi', 'banco', function () { sospendi(); }], svuota: ['Svuota conto', 'banco', function () { return svuotaConto(); }], conto: ['Conto non fiscale', 'tot', function () { return contoFinale(); }], cf: ['C.F. / P.IVA', '', function () { chiediCf(); }], fattura: ['Fattura', '', function () { chiediFattura(); }],
+    alTavolo: ['Metti su un tavolo', 'banco', function () { if (!bloccato()) Sala.apri(); }], altro: ['Altro…', 'tav', function () { menuTavolo(null, null); }], tastiera: ['Tastiera', '', function () { mostraNascondi(); }],
     comanda: ['Invia comanda', 'tav', function () { return daInviare().length ? inviaComanda() : avviso('Non c’è niente da inviare.', 'errore'); }], avanti: ['Avanti turno', 'tav', function () { return avantiTurno(); }], comande: ['Registro comande', 'tav', function () { registro('Tavolo ' + nomiTavolo(tav), tav.log); }], sposta: ['Sposta tavolo', 'tav', function () { return spostaTavolo(); }], collega: ['Collega tavolo', 'tav', function () { return collegaTavolo(); }], libera: ['Libera tavolo', 'tav', function () { return liberaTavolo(); }],
     asporto: ['Asporto', 'banco', function () { return asporto(); }], asporti: ['Elenco asporti', '', function () { return elencoAsporti(); }],
     sospesi: ['Conti sospesi', '', clicca('#bSosp')], movimenti: ['Movimenti fiscali', '', function () { movimenti('fiscali'); }], conti: ['Conti da fiscalizzare', '', function () { movimenti('conti'); }], fatture: ['Elenco fatture', '', function () { movimenti('fatture'); }], cerca: ['Cerca prodotto', '', clicca('#bCerca')], cliente: ['Cerca cliente', '', function () { cercaCliente(); }], qr: ['Leggi QR', '', function () { leggiQr(); }],
     ricarica: ['Carica credito', '', voceMenu('Carica credito')], saldo: ['Saldo cliente', '', voceMenu('Saldo cliente')], statistiche: ['Statistiche e chiusura', '', voceMenu('Statistiche e chiusura')], aggiorna: ['Aggiorna prodotti', '', voceMenu('Aggiorna prodotti')], sblocca: ['Sblocca fiscale', '', voceMenu('Sblocca fiscale')], operatore: ['Cambia operatore', '', function () { if (!io.operatore) return avviso('Non ci sono operatori: si creano in Admin, Impostazioni.', 'errore'); if (!bloccato(true)) blocca(); }]
   };
   var TAGLI_CONT = [5, 10, 20, 50, 100];
-  function zona() { var z = layout.zona; return z && z.v ? z : { col: 7, rig: 3, v: TAGLI_CONT.map(function (x, i) { return { p: i, t: 'cont', id: x }; }) }; }
+  /* Dalla 3.1.0 la fila 5-10-20-50-100 non c'e' piu': nei layout salvati prima (senza il segno nt) si toglie, a meno che qualcuno non l'avesse sistemata a modo suo */
+  function zona() { var z = layout.zona; if (!z || !z.v) return { nt: 1, col: 7, rig: 3, v: [] }; return z.nt ? z : Object.assign({}, z, { nt: 1, v: z.v.filter(function (x) { return !(x.t === 'cont' && x.id === TAGLI_CONT[x.p] && !x.scritta && !x.colore); }) }); }
   /* Zona in basso (pagamenti, conto, C.F., fattura): stesse regole, con le posizioni che partono da SOTTO. Finche' nessuno la modifica segue da sola i pagamenti creati in Admin */
   var SOTTO = 1000;
   function bassoBase() {
@@ -497,7 +533,7 @@
     ['conto', 'cf', 'fattura'].forEach(function (f, i) { v.push({ p: SOTTO + r * 7 + i, t: 'fun', id: f, colore: '#ffffff' }); }); return { col: 7, rig: r + 1, v: v };
   }
   function basso() { var z = layout.zona; return z && z.basso && z.basso.v ? z.basso : bassoBase(); }
-  function tastoIn(p) { p = Number(p); return (p >= SOTTO ? basso() : zona()).v.filter(function (x) { return x.p === p; })[0]; }
+  function tastoIn(p) { p = Number(p); return (p >= TAVOLO ? zonaConto(true) : p >= BANCO ? zonaConto(false) : p >= SOTTO ? basso() : zona()).v.filter(function (x) { return x.p === p; })[0]; }
   function saleTutte() { return (Rete.preso('sala') || { sale: [] }).sale; }
   /* Nome e colore di un tasto; null se quello che apriva non c'e' piu' */
   function datiZona(x) {
@@ -505,17 +541,17 @@
     if (x.t === 'sala') { m = saleTutte().filter(function (y) { return y.id === x.id; })[0]; return m ? { nome: m.nome, colore: '#1c7c54' } : null; } return FUNZIONI[x.id] ? { nome: FUNZIONI[x.id][0], colore: '#4b5a60' } : null;
   }
   /* scelto = posizione scelta mentre si modifica; null = in vendita */
-  function disZona(scelto) { if (!$('#tkF')) return; disGriglia($('#tkF'), zona(), 0, scelto); disGriglia($('#tkS'), basso(), SOTTO, scelto); }
+  function disZona(scelto) { if (!$('#tkF')) return; var ta = $('#tast'), vuota = scelto === null && !zona().v.some(datiZona); ta.classList.toggle('noSu', vuota); ta.classList.toggle('conSu', !vuota && (!!zona().su_chiusa || postoT() === 'conto')); ta.classList.toggle('nudo', vuota && !basso().v.some(datiZona)); disGriglia($('#tkF'), zona(), 0, scelto); disGriglia($('#tkS'), basso(), SOTTO, scelto); }
   function disGriglia(f, z, da, scelto) {
-    var mod = scelto !== null, h = '', l = z.v.slice().sort(function (a, b) { return a.p - b.p; }), pieni = {}, fila = {}, nf = 0, col = z.col, stretta, W = f.clientWidth || $('#tkS').clientWidth || 0, w = W ? (W - (col - 1) * Temi.passo().x) / col : 90, aperta = !$('#tast').classList.contains('chiusa');
+    var mod = scelto !== null, h = '', l = z.v.slice().sort(function (a, b) { return a.p - b.p; }), pieni = {}, fila = {}, nf = 0, col = z.col, stretta, W = f.clientWidth || $('#tkS').clientWidth || 0, w = W ? (W - (col - 1) * Temi.passo().x) / col : 90, aperta = !chiusaT(), nelConto = da >= BANCO, strette = !mod && (da || postoT() === 'conto');
     /* In vendita le stesse colonne di Modifica layout, che riempiono tutta la larghezza. Sotto spariscono solo le file vuote; solo se i tasti verrebbero minuscoli si mettono in ordine uno dopo l'altro */
-    if (da && !mod) { l = l.filter(function (x) { return datiZona(x) && !(x.t === 'pag' && aperta && zona().senza_pag); }); l.forEach(function (x) { var r = Math.floor((x.p - da) / z.col); if (fila[r] === undefined) fila[r] = nf++; }); }
+    if (strette) { l = l.filter(function (x) { return datiZona(x) && !(da && x.t === 'pag' && aperta && zona().senza_pag); }); l.forEach(function (x) { var r = Math.floor((x.p - da) / z.col); for (var i = 0; i < (x.alt || 1); i++) fila[r + i] = 1; }); Object.keys(fila).map(Number).sort(function (a, b) { return a - b; }).forEach(function (r) { fila[r] = nf++; }); }
     stretta = !mod && (window.innerWidth <= 640 || w < 52); if (stretta) w = 66;
     /* La scritta si adatta al tasto: la parola piu' lunga deve starci intera */
-    function dim(x, n) { var lunga = String(n).split(/\s+/).reduce(function (m, y) { return Math.max(m, y.length); }, 1); return Math.max(9, Math.min(Number(x.testo_dim) || Math.max(11, Math.min(16, w * 0.17)), (w - 6) / (lunga * 0.62))).toFixed(1); }
-    f.className = (da ? 'tkS' : 'tkF') + (stretta ? ' stretta' : '') + (mod ? ' inMod' : ''); f.style.gridTemplateColumns = stretta ? '' : 'repeat(' + col + ',minmax(0,1fr))'; f.style.gridTemplateRows = stretta || da ? '' : 'repeat(' + z.rig + ',minmax(0,1fr))';
-    function posto(p) { var r = Math.floor((p - da) / z.col); return 'grid-column:' + ((p - da) % z.col + 1) + ';grid-row:' + ((da && !mod ? fila[r] : r) + 1) + ';'; }
-    l.forEach(function (x) { var d = datiZona(x), k; pieni[x.p] = 1; if (!d && !mod) return; k = x.colore || (d ? d.colore : '#8a9a9f'); h += '<button type="button" ' + (mod ? 'data-zp' : 'data-z') + '="' + x.p + '"' + ' class="ts' + (mod && scelto === x.p ? ' scelto' : '') + '" style="' + (stretta ? '' : posto(x.p)) + esc(Temi.vari(k, x.testo_colore)) + 'font-size:' + dim(x, x.scritta || (d ? d.nome : 'Non più disponibile')) + 'px"><span>' + esc(x.scritta || (d ? d.nome : 'Non più disponibile')) + '</span></button>'; });
+    function dim(x, n) { var w1 = w * (x.largh || 1), lunga = String(n).split(/\s+/).reduce(function (m, y) { return Math.max(m, y.length); }, 1); return Math.max(9, Math.min(Number(x.testo_dim) || Math.max(11, Math.min((x.alt || 1) > 1 || (x.largh || 1) > 1 ? 20 : 16, w1 * 0.17)), (w1 - 6) / (lunga * 0.62))).toFixed(1); }
+    f.className = (nelConto ? 'zConto' : da ? 'tkS' : 'tkF') + (stretta ? ' stretta' : '') + (mod ? ' inMod' : ''); f.style.gridTemplateColumns = stretta ? '' : 'repeat(' + col + ',minmax(0,1fr))'; f.style.gridTemplateRows = stretta || da || strette ? '' : 'repeat(' + z.rig + ',minmax(0,1fr))';
+    function posto(p, x) { var r = Math.floor((p - da) / z.col); return 'grid-column:' + ((p - da) % z.col + 1) + '/span ' + (x && x.largh || 1) + ';grid-row:' + ((strette ? fila[r] : r) + 1) + '/span ' + (x && x.alt || 1) + ';'; }
+    l.forEach(function (x) { var d = datiZona(x), k, i, j, nome; for (i = 0; i < (x.alt || 1); i++) for (j = 0; j < (x.largh || 1); j++) pieni[x.p + i * z.col + j] = 1; if (!d && !mod) return; k = x.colore || (d ? d.colore : '#8a9a9f'); nome = x.scritta || (d ? d.nome : 'Non più disponibile'); if (nelConto) { h += '<button type="button" data-zp="' + x.p + '"' + vesteConto(x, d, '', posto(x.p, x)).replace('class="', 'class="' + (scelto === x.p ? 'scelto ' : '')) + '>' + esc(nome) + '<i class="maniglia"></i></button>'; return; } h += '<button type="button" ' + (mod ? 'data-zp' : 'data-z') + '="' + x.p + '"' + ' class="ts' + (mod && scelto === x.p ? ' scelto' : '') + '" style="' + (stretta ? 'grid-column:span ' + Math.min(2, x.largh || 1) + ';' : posto(x.p, x)) + esc(Temi.vari(k, x.testo_colore)) + 'font-size:' + dim(x, x.scritta || (d ? d.nome : 'Non più disponibile')) + 'px"><span>' + esc(nome) + '</span>' + (mod ? '<i class="maniglia"></i>' : '') + '</button>'; });
     if (mod) for (var p = da; p < da + z.col * z.rig; p++) if (!pieni[p]) h += '<button type="button" class="libera" data-zv="' + p + '" aria-label="Casella vuota: aggiungi un tasto" style="' + posto(p) + '">+</button>'; f.innerHTML = h;
   }
   async function usaZona(x) {
@@ -532,10 +568,11 @@
     if (ultR.cop && tav) tav.mano = true; togliRiga(i); ultR = righe[Math.min(i, righe.length - 1)] || null; if (!righe.length) sconto = null; memorizza(); disConto();
   }
   async function svuotaConto() { if (bloccato()) return; if (asp && asp.orig) { if (await chiedi('Lasciare l’asporto n. ' + asp.numero + '?', 'Torna tra gli asporti com’era, senza le modifiche fatte adesso.', 'Lascia')) { await mettiSospeso(asp.orig); nuovo(); contaSospesi(); } return; } if (ripreso) { if (await chiedi('Lasciare il conto n. ' + ripreso.numero + '?', 'Resta tra i conti da fiscalizzare, senza le modifiche fatte adesso. Per salvarle premi Conto.', 'Lascia')) nuovo(); return; } if (await chiedi('Svuotare il conto?', 'I prodotti inseriti verranno tolti.', 'Svuota', true)) nuovo(); }
-  $('#tast').onclick = function (e) {
+  $('#tast').onclick = function (e) { tocca(e); };
+  function tocca(e) {
     var b = e.target.closest('button'), k; if (!b || b.disabled) return;
     if (b.dataset.z) return conBlocco(b, function () { return usaZona(tastoIn(b.dataset.z)); }).then(accendi);
-    if (b.dataset.d) { salvaLocale('renko_tastiera', $('#tast').classList.contains('chiusa') ? 'aperta' : 'chiusa'); disTast(); disCat(); disProd(); return; }
+    if (b.dataset.d) return mostraNascondi();
     k = b.dataset.k; if (k === 'C') return pulisciTasto(); if (k === '⌫') { if (tasto.n) tasto.n = batti(tasto.n, k); else tasto.per = 0; }
     else if (k === '×') { var q = Number(tasto.n); if (!(q >= 1 && q <= 999 && q % 1 === 0)) return avviso('Scrivi prima la quantità, per esempio 3 e poi ×.', 'errore'); tasto.per = q; tasto.n = ''; }
     else if (k === '%−') { var pc = Number(tasto.n.replace(',', '.')); if (!pc) return scegliSconto(); if (bloccato() || !puo('sconto')) return; if (!righe.length) return avviso('Prima metti un prodotto nel conto.', 'errore'); if (!(pc < 100)) return avviso('Per lo sconto scrivi una percentuale da 1 a 99, per esempio 10 e poi %−.', 'errore'); sconto = { tipo: 'perc', v: pc }; pulisciTasto(); memorizza(); disConto(); return avviso('Sconto del ' + pc + '% sul conto'); }
@@ -1041,7 +1078,25 @@
   $('#bSala').onclick = function () { if (bloccato(true)) return; conBlocco(this, async function () { if (tav && !await lasciaTavolo()) return; Sala.apri(); }); };
   /* Quello che serve alla sala e alla modifica del layout */
   window.Cassa = { tavoloAperto: function () { return !!tav; }, misure: function () { disZona(null); accendi(); disCat(); disProd(); }, palmare: PALM, vistaPalm: vistaPalm, menuTavolo: menuTavolo, nomeDi: nomeDi, apriTavolo: apriTavolo, chiediCoperti: chiediCoperti, daQuanto: daQuanto, sospesa: sospesa, puo: puo, contoAperto: function () { return !tav && righe.length ? righe.length : 0; }, disp: DISP, imp: function () { return imp; }, prodotti: function () { return prod; }, categorie: function () { return cate; }, ricarica: async function () { await catalogo(); disegna(); },
-    tastoCat: tastoCat, disCateg: disCateg, tastoProd: tastoProd, griglie: griglie, layout: function (l) { if (l) { layout = l; applicaLayout(); } return layout; }, tastoExtra: tastoExtra, paginaPlu: paginaPlu, zona: zona, basso: basso, bassoBase: bassoBase, SOTTO: SOTTO, disZona: disZona, datiZona: datiZona, disTast: disTast, scelteZona: function (t) { return t === 'pag' ? metodi.filter(function (m) { return m.attivo; }).map(function (m) { return { t: 'pag', id: m.id }; }).concat(TAGLI_CONT.map(function (x) { return { t: 'cont', id: x }; })) : t === 'sala' ? saleTutte().map(function (x) { return { t: 'sala', id: x.id }; }) : Object.keys(FUNZIONI).map(function (k) { return { t: 'fun', id: k }; }); }, categoria: function (id) { if (id) catSel = id; return catSel; }, disegna: disegna };
+    tastoCat: tastoCat, disCateg: disCateg, tastoProd: tastoProd, griglie: griglie, layout: function (l) { if (l) { layout = l; applicaLayout(); } return layout; }, tastoExtra: tastoExtra, paginaPlu: paginaPlu, zona: zona, basso: basso, bassoBase: bassoBase, SOTTO: SOTTO, BANCO: BANCO, TAVOLO: TAVOLO, zonaConto: zonaConto, contoBase: contoBase, disGriglia: disGriglia, disZona: disZona, datiZona: datiZona, disTast: disTast, scelteZona: function (t, da) { return t === 'pag' ? metodi.filter(function (m) { return m.attivo; }).map(function (m) { return { t: 'pag', id: m.id }; }).concat(TAGLI_CONT.map(function (x) { return { t: 'cont', id: x }; })) : t === 'sala' ? saleTutte().map(function (x) { return { t: 'sala', id: x.id }; }) : Object.keys(FUNZIONI).filter(function (k) { return !(da === BANCO && FUNZIONI[k][1] === 'tav' || da === TAVOLO && FUNZIONI[k][1] === 'banco'); }).map(function (k) { return { t: 'fun', id: k }; }); }, categoria: function (id) { if (id) catSel = id; return catSel; }, disegna: disegna };
+
+  /* ---- Impostazioni: la pagina si prepara in sottofondo, nascosta sopra la cassa. Aprirla non ricarica la cassa e nella versione standalone non riaccende il database */
+  var Interna = window.Interna = (function () {
+    var f = null, su = false, pronta = false, t = 0;
+    function prepara() {
+      var q = document.createElement('iframe'); f = q; pronta = false; q.id = 'interna'; q.title = 'Impostazioni'; q.hidden = !su; q.src = 'admin.html?da=cassa';
+      q.onload = function () { if (f !== q) return; try { pronta = !!q.contentWindow.__apri; } catch (e) { pronta = false; } if (su) parti(); }; document.body.appendChild(q);
+    }
+    function parti() { if (pronta) { f.contentWindow.__apri(); f.contentWindow.focus(); } else { chiudi(); avviso('Non riesco ad aprire le impostazioni: controlla la rete e riprova.', 'errore'); } }
+    function via() { if (f) f.remove(); f = null; pronta = false; }
+    function presto() { clearTimeout(t); if (!PALM) t = setTimeout(function () { if (!f && !Rete.giu()) prepara(); }, 2500); }
+    function apri() { clearTimeout(t); su = true; if (f && !pronta && f.contentDocument && f.contentDocument.readyState === 'complete') via(); if (!f) return prepara(); f.hidden = false; if (pronta) parti(); }
+    /* Al ritorno si rilegge tutto: possono essere cambiati prodotti, permessi, stampanti, accessi */
+    function chiudi() { if (!su) return; su = false; via(); ultimoTocco = Date.now(); window.focus(); if (!$('#blocco') && !$('#app').hidden) disegna(); verifica().then(function () { return aggiornaCliente(); }).catch(function (e) { avviso(traduci(e), 'errore'); }); presto(); }
+    /* L'app risponde sempre alla pagina principale: quello che ha chiesto la pagina interna si passa a lei */
+    ['__lanEsito', '__stampaEsito', '__fiscaleEsito', '__pecEsito', '__backupEsito'].forEach(function (n) { var mia = window[n]; window[n] = function () { if (mia) mia.apply(window, arguments); var w = f && f.contentWindow; try { if (w && w[n]) w[n].apply(w, arguments); } catch (e) { console.warn(n + ': ' + e.message); } }; });
+    return { apri: apri, chiudi: chiudi, presto: presto, aperta: function () { return su; } };
+  })();
 
   /* ---- menu a tendina */
   /* Il controllo sta nella funzione, cosi' vale da qualunque tasto la si chiami. "Invia comanda" si ferma solo sui tasti: la chiamano da soli anche altri passaggi */
@@ -1049,7 +1104,7 @@
   avantiTurno = custodita('avanti', avantiTurno); registro = custodita('comande', registro); spostaTavolo = custodita('sposta', spostaTavolo); collegaTavolo = custodita('collega', collegaTavolo); scollegaTavolo = custodita('collega', scollegaTavolo); liberaTavolo = custodita('libera', liberaTavolo); apriCassetto = custodita('cassetto', apriCassetto);
   function chiaveMenu(n) { return Object.keys(BLOCCHI_MENU).filter(function (k) { return BLOCCHI_MENU[k] === n; })[0] || ''; }
   var VOCI = [
-    ['Impostazioni', 'Negozio, PayPal, stampante, accessi', function () { location.href = 'admin.html?da=cassa#impostazioni'; }],
+    ['Impostazioni', 'Negozio, PayPal, stampante, accessi', function () { Interna.apri(); }],
     ['Archivi', 'Categorie, prodotti, IVA, pagamenti', function () { pagina('Archivi', function (d) { Archivi.apri(d); }); }, 'archivi'],
     ['Statistiche e chiusura', 'Lettura, chiusura giornaliera, storico', function () { pagina('Statistiche', function (d) { Statistiche.apri(d, imp, io.permessi); }); }, 'statistiche'],
     ['Modifica layout', 'Sposta, ingrandisci e rinomina i tasti', function () { if (bloccato()) return; Layout.apri(); }, 'archivi'],

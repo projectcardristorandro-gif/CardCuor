@@ -36,7 +36,7 @@ var Backup = (function () {
   var att = {}, seq = 0, corso = false, riprova = 0;
   window.__backupEsito = function (id, bene, testo) { var a = att[id]; if (!a) return; delete att[id]; clearTimeout(a.t); if (bene) a.si(testo); else a.no(new Error(testo)); };
   function puo() { return !!(window.CassaBridge && window.CassaBridge.salvaBackup); }
-  function suDispositivo(nome, u, tieni) { return new Promise(function (si, no) { var id = 'b' + (++seq); att[id] = { si: si, no: no, t: setTimeout(function () { window.__backupEsito(id, false, 'il dispositivo non ha risposto'); }, 120000) }; window.CassaBridge.salvaBackup(id, nome, base64(u), tieni); }); }
+  function suDispositivo(nome, u, tieni) { return new Promise(function (si, no) { var id = PRE + 'b' + (++seq); att[id] = { si: si, no: no, t: setTimeout(function () { window.__backupEsito(id, false, 'il dispositivo non ha risposto'); }, 120000) }; window.CassaBridge.salvaBackup(id, nome, base64(u), tieni); }); }
   /* L'ultima volta che il backup doveva partire: oggi a quell'ora, oppure ieri se non e' ancora passata */
   function scadenza(o) { var h = String(o || '04:00').split(':').map(Number), d = new Date(); d.setHours(h[0], h[1] || 0, 0, 0); if (d > new Date()) d.setDate(d.getDate() - 1); return d; }
   async function controlla(imp, libera) {

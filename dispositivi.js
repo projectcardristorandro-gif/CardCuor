@@ -9,7 +9,7 @@ var Lan = (function () {
   /* Sulla cassa principale standalone la chiave cambia quando si toglie un dispositivo: chi e' ancora in elenco la riceve al primo messaggio */
   var VECCHIE = []; try { VECCHIE = JSON.parse(leggiLocale('renko_lan_vecchie') || '[]'); } catch (e) { VECCHIE = []; }
   function cambiata(k) { if (window.Locale && Locale.server() && S.chiave && S.chiave !== k) { VECCHIE = [S.chiave].concat(VECCHIE).slice(0, 5); salvaLocale('renko_lan_vecchie', JSON.stringify(VECCHIE)); } }
-  function tieni(r) { cambiata(r.chiave); S = { chiave: r.chiave, dispositivi: r.dispositivi }; salvaLocale(K, JSON.stringify(S)); }
+  function tieni(r) { if (DENTRO) { DENTRO.Lan.tieni(r); S = { chiave: r.chiave, dispositivi: r.dispositivi }; return; } cambiata(r.chiave); S = { chiave: r.chiave, dispositivi: r.dispositivi }; salvaLocale(K, JSON.stringify(S)); }
   function uno(id) { return S.dispositivi.filter(function (d) { return d.id === id; })[0]; }
   function altri() { return S.dispositivi.filter(function (d) { return d.id !== MIO && d.ip && d.porta; }); }
   /* Palmare: solo sale, tavoli e ordini. Quello che puo' fare in piu' lo decide l'amministratore */
@@ -21,7 +21,7 @@ var Lan = (function () {
   function posto(id) { for (var i = 0; i < S.dispositivi.length; i++) if (S.dispositivi[i].id === id) return i; return 999; }
 
   window.__lanEsito = function (id, bene, testo) { var a = att[id]; if (!a) return; delete att[id]; clearTimeout(a.t); if (bene) a.si(testo); else a.no(new Error(testo)); };
-  function chiama(ms, f) { return new Promise(function (si, no) { var id = 'l' + (++n); att[id] = { si: si, no: no, t: setTimeout(function () { window.__lanEsito(id, false, 'il dispositivo non risponde'); }, ms + 4000) }; f(id); }); }
+  function chiama(ms, f) { return new Promise(function (si, no) { var id = PRE + 'l' + (++n); att[id] = { si: si, no: no, t: setTimeout(function () { window.__lanEsito(id, false, 'il dispositivo non risponde'); }, ms + 4000) }; f(id); }); }
   async function stato() { if (!ponte()) return { ip: '', porta: 0 }; var r = JSON.parse(await chiama(4000, function (id) { window.CassaBridge.lanStato(id); })); ip = r.ip; porta = r.porta; return r; }
 
   function b64(u) { var s = ''; for (var i = 0; i < u.length; i += 8192) s += String.fromCharCode.apply(null, u.subarray(i, i + 8192)); return btoa(s); }
@@ -94,5 +94,5 @@ var Lan = (function () {
     if (ponte()) stato().then(dis, function () { /* resta l'ultimo */ });
   }
   function entra(k, l) { S = { chiave: k, dispositivi: l || S.dispositivi }; salvaLocale(K, JSON.stringify(S)); }
-  return { mandaA: mandaA, grezzo: grezzo, entra: entra, salva: salva, chiave: function (k) { if (S.chiave !== k) { cambiata(k); entra(k); } }, mio: MIO, ponte: ponte, attiva: attiva, presenta: presenta, stato: stato, manda: manda, altri: altri, uno: uno, posto: posto, elenco: elenco, finestraNome: finestraNome, finestraTipo: finestraTipo, palmare: palmare, fa: fa, piccolo: piccolo, gestisci: function (f) { gestore = f; }, nome: function (id) { return (uno(id || MIO) || {}).nome || 'dispositivo'; }, dispositivi: function () { return S.dispositivi; }, vedi: function (l) { S.dispositivi = l; } };
+  return { tieni: tieni, mandaA: mandaA, grezzo: grezzo, entra: entra, salva: salva, chiave: function (k) { if (S.chiave !== k) { cambiata(k); entra(k); } }, mio: MIO, ponte: ponte, attiva: attiva, presenta: presenta, stato: stato, manda: manda, altri: altri, uno: uno, posto: posto, elenco: elenco, finestraNome: finestraNome, finestraTipo: finestraTipo, palmare: palmare, fa: fa, piccolo: piccolo, gestisci: function (f) { gestore = f; }, nome: function (id) { return (uno(id || MIO) || {}).nome || 'dispositivo'; }, dispositivi: function () { return S.dispositivi; }, vedi: function (l) { S.dispositivi = l; } };
 })();

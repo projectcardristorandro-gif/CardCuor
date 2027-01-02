@@ -75,7 +75,7 @@ var Fatture = (function () {
   var att = {}, seq = 0, pec = { ok: false, letto: false }, corso = null;
   window.__pecEsito = function (id, r) { var a = att[id]; if (!a) return; delete att[id]; clearTimeout(a.t); a.si(r); };
   function ponte() { return !!(window.CassaBridge && window.CassaBridge.pec); }
-  function chiama(azione, d) { return new Promise(function (si) { var id = 'p' + (++seq); att[id] = { si: si, t: setTimeout(function () { window.__pecEsito(id, { esito: 'incerto', messaggio: 'L’app non ha risposto. Guarda nella posta inviata della PEC' }); }, 180000) }; window.CassaBridge.pec(id, azione, JSON.stringify(d || {})); }); }
+  function chiama(azione, d) { return new Promise(function (si) { var id = PRE + 'p' + (++seq); att[id] = { si: si, t: setTimeout(function () { window.__pecEsito(id, { esito: 'incerto', messaggio: 'L’app non ha risposto. Guarda nella posta inviata della PEC' }); }, 180000) }; window.CassaBridge.pec(id, azione, JSON.stringify(d || {})); }); }
   async function statoPec() { if (!ponte()) return pec; var r = await chiama('stato'); pec = { ok: !!r.configurata, letto: true, d: r }; return pec; }
   function esitiPec() { try { return JSON.parse(leggiLocale('renko_pec_esiti') || '[]'); } catch (e) { return []; } }
   /* Spedisce tutto quello che e' in partenza, una alla volta. L'esito si salva qui finche' il cloud non l'ha ricevuto */

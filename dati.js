@@ -45,7 +45,7 @@ var Dati = (function () {
       '<div id="rpT" hidden><p class="avvertenza">Prima chiudi le altre casse e controlla che abbiano inviato tutto: le vendite in attesa andrebbero perse. Dopo, in Impostazioni, controlla il numero di chiusura fiscale: deve seguire quello della stampante.</p>' + campo('Scrivi RIPRISTINA per confermare', 'conferma', '', 'autocomplete="off" autocapitalize="characters"') + '</div><div id="rpP"></div>', [{ t: 'Annulla' }, { t: 'Ripristina', c: 'rosso', f: async function (w) {
         var tutto = $('[name=modo]:checked', w).value === 'tutto'; if (tutto && val(w, 'conferma').trim().toUpperCase() !== 'RIPRISTINA') { avviso('Scrivi RIPRISTINA per confermare.', 'errore'); return false; } var P = $('#rpP', w);
         try { await Backup.manuale(function (a, b) { barra(P, 'Prima salvo una copia di com’è adesso', a, b); }); await Backup.ripristina(d, tutto ? 'tutto' : 'archivi', function (a, b) { barra(P, a < b ? 'Carico il backup' : 'Rimetto i dati al loro posto', a, b); }); } finally { barra(P, ''); }
-        await chiedi('Ripristino riuscito', 'La copia di com’era prima è stata scaricata. Adesso la pagina si riapre; riapri anche le altre casse.', 'Va bene'); location.reload(); } }], 'larga');
+        await chiedi('Ripristino riuscito', 'La copia di com’era prima è stata scaricata. Adesso la pagina si riapre; riapri anche le altre casse.', 'Va bene'); riapri(); } }], 'larga');
     v.addEventListener('change', function (e) { if (e.target.name === 'modo') $('#rpT', v).hidden = e.target.value !== 'tutto'; });
   }
 
